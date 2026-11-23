@@ -1,6 +1,6 @@
 # IgluDashboard
 
-Local dashboard for identifying candidate igloo-building spots in Switzerland.
+Local dashboard for finding igloo-building spots near Swiss cableway top stations.
 
 ## Run
 
@@ -9,11 +9,25 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The first version is a map-only scaffold: it uses the swisstopo Swiss national map and exposes the planned filter controls, but it does not yet contain live data or candidate generation.
+## What it does
 
-## Current scope
+For every cableway top station in Switzerland with enough modelled snow nearby, it lays a
+250 m grid of points around the station, removes points in wildlife rest zones, near
+steep terrain, with too little snow or in avalanche regions above your limit, and shows
+the best remaining spot as an igloo on the map. Top stations with a place to stay get a
+bed badge. Snow values are model estimates; distances are straight line.
 
-- Interactive swisstopo base map
-- Switzerland-wide initial view
-- Sidebar controls for the planned filters
-- Placeholder detail panel
+## Code layout
+
+| Path | Job |
+|---|---|
+| `app.py` | Builds the page: sidebar → map → igloo spots → details panel |
+| `iglu/config.py` | All rules and thresholds, each with its reason |
+| `iglu/stations.py` | How a cableway top station is found |
+| `iglu/candidates.py` | The grid around a station, the filters in order, and the score |
+| `iglu/geo.py` | Coordinate systems and geometry helpers |
+| `iglu/sources/` | One module per data source: download and cache, no rules |
+| `iglu/ui/` | Streamlit sidebar, map and details panel |
+
+Data sources, licences and checks are documented in `DATA_SOURCES.md`.
+Downloaded data is cached in `cache/` (not in git).

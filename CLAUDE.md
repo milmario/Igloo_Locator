@@ -20,7 +20,7 @@ Build a local Switzerland-wide dashboard for identifying potential igloo-buildin
 
 ## Current state
 
-- `app.py` contains the interactive dashboard scaffold.
+- Code layout: `app.py` only wires the page together. Rules and thresholds are in `iglu/config.py`; data sources (download + cache, no rules) in `iglu/sources/`; top-station logic in `iglu/stations.py`; grid, filters and score in `iglu/candidates.py`; Streamlit sidebar, map and details panel in `iglu/ui/`. Keep rules out of `sources/` and `ui/`.
 - The sidebar provides planned filters and optional data overlays.
 - Verified overlays include swisstopo cableways, winter accommodations, slope over 30°, wildlife rest zones, MeteoSwiss snow stations, and SLF/IMIS snow stations.
 - A visual SLF station HeatMap exists but is not used for filtering.

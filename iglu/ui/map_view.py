@@ -1,0 +1,462 @@
+"""The Folium map: base map, optional overlays, snow areas, igloo spots and candidate markers."""
+import folium
+import requests
+import streamlit as st
+from folium.plugins import HeatMap
+from streamlit_folium import st_folium
+
+from iglu.config import TOP_ACCOMMODATION_M, TOP_CANDIDATES
+from iglu.geo import LV95_TO_WGS84, approximate_km
+from iglu.sources.avalanche import avalanche_overlay_geojson
+from iglu.sources.snow import fetch_meteo_snow_map, fetch_slf_snow, fetch_snow_depth, meteoswiss_snow_geojson
+
+SWISS_BOUNDS = [[45.75, 5.95], [47.95, 10.55]]
+SWISSTOPO_TILE_URL = (
+    "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/"
+    "default/current/3857/{z}/{x}/{y}.jpeg"
+)
+# A click within this distance of an igloo or station dot selects it.
+CLICK_TOLERANCE_KM = 0.05
+
+# Inline SVG igloo (snow dome, ice-block joints, dark entrance); no external image needed.
+IGLOO_ICON_HTML = (
+    '<svg width="30" height="24" viewBox="0 0 30 24" xmlns="http://www.w3.org/2000/svg" '
+    'style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))">'
+    '<path d="M2 22 A13 13 0 0 1 28 22 Z" fill="#F8FAFC" stroke="#0C4A6E" stroke-width="1.6"/>'
+    '<g stroke="#7DB9DE" stroke-width="1" fill="none">'
+    '<path d="M3.4 18.5 H26.6 M5.2 14.5 H24.8 M9.4 10.5 H20.6"/>'
+    '<path d="M8 18.5 V22 M22 18.5 V22 M10 14.5 V18.5 M20 14.5 V18.5 '
+    'M12 10.5 V14.5 M18 10.5 V14.5"/>'
+    "</g>"
+    '<path d="M11.5 22 V19 A3.5 3.5 0 0 1 18.5 19 V22 Z" fill="#0C4A6E"/>'
+    "</svg>"
+)
+# Same igloo with an amber bed badge: accommodation at the top station.
+IGLOO_WITH_BED_ICON_HTML = (
+    '<div style="position:relative;width:30px;height:24px">'
+    + IGLOO_ICON_HTML
+    + '<svg width="14" height="14" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg" '
+    'style="position:absolute;right:-6px;top:-6px">'
+    '<circle cx="7" cy="7" r="6.3" fill="#F59E0B" stroke="#0F172A" stroke-width="1.2"/>'
+    '<path d="M3 4 V10 M3 8 H11 V10 M3 6.6 H5.6 M6.4 6.6 H11 V8" stroke="#0F172A" '
+    'stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+    "</svg></div>"
+)
+
+
+def base_map(dark_basemap):
+    """Switzerland-wide map on the swisstopo base map, optionally darkened with a CSS filter."""
+    m = folium.Map(
+        location=[46.8182, 8.2275],
+        zoom_start=8,
+        min_zoom=7,
+        max_zoom=18,
+        control_scale=True,
+        prefer_canvas=True,
+    )
+
+    folium.TileLayer(
+        tiles=SWISSTOPO_TILE_URL,
+        name="swisstopo Swiss Map",
+        attr="© swisstopo",
+        max_native_zoom=18,
+        overlay=False,
+        className="swisstopo-basemap",
+    ).add_to(m)
+    if dark_basemap:
+        m.get_root().header.add_child(folium.Element(
+            "<style>"
+            ".swisstopo-basemap{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6);}"
+            ".leaflet-container{background:#0E1117;}"
+            "</style>"
+        ))
+    return m
+
+
+# ---------------------------------------------------------------- optional overlays (display only)
+
+def add_optional_overlays(m, settings):
+    """The overlays from the sidebar expander. They are for looking only; no filter uses them."""
+    if settings.show_avalanche and settings.bulletin_key is not None:
+        folium.GeoJson(
+            avalanche_overlay_geojson(settings.bulletin_key),
+            name="Avalanche danger (SLF)",
+            style_function=lambda feature: {
+                "fillColor": feature["properties"]["fill"] or "#9CA3AF",
+                "color": "#111827",
+                "weight": 0.5,
+                "fillOpacity": 0.35 if feature["properties"]["fill"] else 0.1,
+            },
+            tooltip=folium.GeoJsonTooltip(fields=["names", "danger"], aliases=["Region", "Danger"]),
+            interactive=True,
+        ).add_to(m)
+
+    wms_overlays = (
+        (settings.show_winter_huts, "ch.swisstopo.unterkuenfte-winter", "Winter accommodations — swisstopo"),
+        (settings.show_slope, "ch.swisstopo.hangneigung-ueber_30", "Slope over 30° — swisstopo"),
+        (settings.show_wildlife, "ch.bafu.wrz-wildruhezonen_portal", "Wildlife rest zones — FOEN/cantons"),
+    )
+
+    for enabled, layer_id, name in wms_overlays:
+        if enabled:
+            folium.raster_layers.WmsTileLayer(
+                url="https://wms.geo.admin.ch",
+                name=name,
+                layers=layer_id,
+                fmt="image/png",
+                transparent=True,
+                attr="© swisstopo / federal and cantonal authorities",
+                overlay=True,
+                control=True,
+            ).add_to(m)
+
+    if settings.show_snow_depth:
+        add_meteoswiss_stations(m)
+    if settings.show_slf_snow:
+        add_slf_stations(m)
+    if settings.show_slf_surface:
+        add_slf_surface(m)
+
+
+def add_meteoswiss_stations(m):
+    try:
+        snow_data = fetch_snow_depth()
+        snow_layer = folium.FeatureGroup(name="Snow depth stations (MeteoSwiss)", show=True)
+
+        for feature in snow_data.get("features", []):
+            coordinates = feature.get("geometry", {}).get("coordinates")
+            if not coordinates:
+                continue
+
+            lon, lat = LV95_TO_WGS84.transform(coordinates[0], coordinates[1])
+            properties = feature.get("properties", {})
+            station_name = properties.get("station_name", "Unknown station")
+            station_id = feature.get("id", "")
+            value = properties.get("value", "N/A")
+            unit = properties.get("unit", "cm")
+            altitude = properties.get("altitude", "N/A")
+            reference_ts = properties.get("reference_ts", "N/A")
+
+            popup = folium.Popup(
+                f"<b>{station_name} ({station_id})</b><br>"
+                f"Snow depth: {value} {unit}<br>"
+                f"Altitude: {altitude} m<br>"
+                f"Measured: {reference_ts}",
+                max_width=260,
+            )
+            folium.CircleMarker(
+                location=[lat, lon],
+                radius=5,
+                color="#0B7285",
+                fill=True,
+                fill_color="#66D9EF",
+                fill_opacity=0.9,
+                popup=popup,
+            ).add_to(snow_layer)
+
+        snow_layer.add_to(m)
+    except (requests.RequestException, ValueError) as error:
+        st.error(f"Could not refresh snow-depth data: {error}")
+
+
+def add_slf_stations(m):
+    try:
+        stations, daily_snow = fetch_slf_snow()
+        snow_by_station = {
+            item["station_code"]: item
+            for item in daily_snow
+            if item.get("station_code")
+        }
+        slf_layer = folium.FeatureGroup(name="SLF/IMIS snow stations", show=True)
+
+        for station in stations:
+            station_code = station.get("code")
+            measurement = snow_by_station.get(station_code)
+            if not station.get("lat") or not station.get("lon"):
+                continue
+
+            snow_height = measurement.get("HS") if measurement else "N/A"
+            new_snow = measurement.get("HN_1D") if measurement else "N/A"
+            measured_at = measurement.get("measure_date") if measurement else "N/A"
+            popup = folium.Popup(
+                f"<b>{station.get('label', station_code)} ({station_code})</b><br>"
+                f"Source: SLF IMIS<br>"
+                f"Snow height: {snow_height} cm<br>"
+                f"New snow (1 day): {new_snow} cm<br>"
+                f"Altitude: {station.get('elevation', 'N/A')} m<br>"
+                f"Measured/model date: {measured_at}",
+                max_width=280,
+            )
+            folium.CircleMarker(
+                location=[station["lat"], station["lon"]],
+                radius=6,
+                color="#7048E8",
+                fill=True,
+                fill_color="#9775FA",
+                fill_opacity=0.9,
+                popup=popup,
+            ).add_to(slf_layer)
+
+        slf_layer.add_to(m)
+    except (requests.RequestException, ValueError) as error:
+        st.error(f"Could not refresh SLF snow data: {error}")
+
+
+def add_slf_surface(m):
+    """A visual heat map of SLF station values. An estimate for looking only; not used for filtering."""
+    try:
+        stations, daily_snow = fetch_slf_snow()
+        snow_by_station = {
+            item["station_code"]: item
+            for item in daily_snow
+            if item.get("station_code")
+        }
+
+        heat_data = []
+        for station in stations:
+            measurement = snow_by_station.get(station.get("code"))
+            snow_height = measurement.get("HS") if measurement else None
+
+            if (
+                station.get("lat") is not None
+                and station.get("lon") is not None
+                and isinstance(snow_height, (int, float))
+                and snow_height >= 0
+            ):
+                heat_data.append([station["lat"], station["lon"], float(snow_height)])
+
+        if heat_data:
+            HeatMap(
+                data=heat_data,
+                name="Estimated snow-depth surface (SLF points)",
+                min_opacity=0.25,
+                max_val=max(val[2] for val in heat_data),
+                radius=35,
+                blur=25,
+                gradient={
+                    0.1: "#D0EBFF",
+                    0.3: "#74C0FC",
+                    0.5: "#4DABF7",
+                    0.7: "#9775FA",
+                    1.0: "#7048E8",
+                },
+                overlay=True,
+                control=True,
+            ).add_to(m)
+    except Exception as e:
+        st.error(f"Could not add snow depth HeatMap: {e}")
+
+
+# ---------------------------------------------------------------- snow areas (used by the filters)
+
+def add_snow_areas(m, minimum_snow):
+    """Draw the MeteoSwiss areas with at least `minimum_snow` cm and return the map's cache key.
+
+    Returns None if the snow map could not be loaded; then no igloo spots can be found.
+    """
+    try:
+        image_data, animation_data = fetch_meteo_snow_map()
+        snow_geojson = meteoswiss_snow_geojson(image_data)
+        snow_geojson["features"] = [
+            feature
+            for feature in snow_geojson["features"]
+            if feature["properties"]["minimum"] >= minimum_snow
+        ]
+
+        folium.GeoJson(
+            snow_geojson,
+            name=f"Areas with at least {minimum_snow} cm snow",
+            style_function=lambda feature: {
+                "fillColor": "#22C55E",
+                "color": "#16A34A",
+                "weight": 0,
+                "fillOpacity": 0.58,
+            },
+            overlay=True,
+        ).add_to(m)
+
+        picture = animation_data["map_images"][0]["pictures"][0]
+        # Cache key for everything derived from this snow map. The image URL holds the
+        # MeteoSwiss version and the date and time, so a newer map always gets a new key
+        # (the time of day alone repeats every day).
+        snow_timepoint = picture["url"]
+        st.caption(
+            f"MeteoSwiss snow height — {picture.get('day', '?')} {picture['timepoint']} "
+            f"(modeled, 1 x 1 km)"
+        )
+        return snow_timepoint
+    except (requests.RequestException, ValueError, KeyError) as error:
+        st.error(f"Could not load MeteoSwiss snow-height model: {error}")
+        return None
+
+
+# ---------------------------------------------------------------- igloo spots
+
+def accommodation_line(beds, accommodation_key):
+    """One tooltip line saying whether the top station has accommodation."""
+    if accommodation_key is None:
+        return "Accommodation: not checked"
+    if beds:
+        line = f"🛏 At the top station: {beds[0]['name']} ({beds[0]['kind'].lower()})"
+        if len(beds) > 1:
+            line += f" +{len(beds) - 1} more"
+        return line
+    return f"No accommodation within {TOP_ACCOMMODATION_M} m of the top station"
+
+
+def add_igloo_spots(m, matches, spots, top_accommodation, accommodation_key, radius_km):
+    """For each station with a spot: its cableways, the station dot, the igloo, and a line between them."""
+    fitting = [station for station in matches if (station["lat"], station["lon"]) in spots]
+    cableway_layer = folium.FeatureGroup(name="Igloo spots and their cableways", show=True)
+    radius_layer = folium.FeatureGroup(name="Search radius", show=False)
+
+    fitting_lines = [line for station in fitting for line in station["lines"]]
+    if fitting_lines:
+        folium.PolyLine(
+            fitting_lines,
+            color="#94A3B8",
+            weight=2,
+            opacity=0.7,
+            dash_array="8 6",
+        ).add_to(cableway_layer)
+
+    for station in fitting:
+        spot = spots[(station["lat"], station["lon"])]
+        station_point = [station["lat"], station["lon"]]
+        beds = top_accommodation.get((station["lat"], station["lon"]), [])
+        bed_line = accommodation_line(beds, accommodation_key)
+        spot_point = [spot["lat"], spot["lon"]]
+
+        folium.PolyLine(
+            [station_point, spot_point],
+            color="#7DD3FC",
+            weight=2.5,
+            opacity=0.9,
+        ).add_to(cableway_layer)
+
+        folium.CircleMarker(
+            location=station_point,
+            radius=4,
+            color="#0F172A",
+            weight=1.5,
+            fill=True,
+            fill_color="#E2E8F0",
+            fill_opacity=1,
+            tooltip=f"<b>{station['name']}</b> (top station) · {station['elevation']:.0f} m<br>"
+            f"{bed_line}<br><i>Click for details</i>",
+        ).add_to(cableway_layer)
+
+        folium.Marker(
+            location=spot_point,
+            icon=folium.DivIcon(
+                html=IGLOO_WITH_BED_ICON_HTML if beds else IGLOO_ICON_HTML,
+                icon_size=(30, 24),
+                icon_anchor=(15, 21),
+            ),
+            tooltip=(
+                f"<b>Igloo spot · {station['name']}</b><br>"
+                f"{spot['distance_m'] / 1000:.1f} km from the top station (straight line)<br>"
+                f"Snow {spot['snow_band']} (model) · avalanche {spot['danger']}<br>"
+                f"{bed_line}<br>"
+                f"Score {spot['score']:.0f} · <i>click for details</i>"
+            ),
+        ).add_to(cableway_layer)
+
+        folium.Circle(
+            location=station_point,
+            radius=radius_km * 1000,
+            color="#16A34A",
+            fill=True,
+            fill_color="#16A34A",
+            fill_opacity=0.06,
+            weight=1,
+            interactive=False,
+        ).add_to(radius_layer)
+
+    radius_layer.add_to(m)
+    cableway_layer.add_to(m)
+
+
+def finish_map(m):
+    folium.LayerControl(position="topright").add_to(m)
+    m.fit_bounds(SWISS_BOUNDS)
+
+
+# ---------------------------------------------------------------- selected station
+
+def candidate_layer(candidate_result, skip_best):
+    """Markers for the selected station's candidates: numbered for the best TOP_CANDIDATES, dots after.
+
+    `skip_best` leaves out #1 when the igloo icon already marks it.
+    """
+    layer = folium.FeatureGroup(name="Igloo spot candidates")
+    if not candidate_result:
+        return layer
+    candidates = candidate_result[0]
+    for rank, candidate in enumerate(candidates, start=1):
+        tooltip = (
+            f"<b>#{rank}</b> · score {candidate['score']:.0f}<br>"
+            f"{candidate['distance_m'] / 1000:.1f} km from station (straight line)<br>"
+            f"Snow {candidate['snow_band']} (model)"
+        )
+        if rank == 1 and skip_best:
+            continue
+        if rank <= TOP_CANDIDATES:
+            folium.Marker(
+                location=[candidate["lat"], candidate["lon"]],
+                tooltip=tooltip,
+                icon=folium.DivIcon(
+                    html=(
+                        '<div style="background:#1D4ED8;color:#fff;border:2px solid #fff;'
+                        "border-radius:50%;width:22px;height:22px;line-height:18px;"
+                        'text-align:center;font:600 12px sans-serif;box-shadow:0 1px 3px #0006">'
+                        f"{rank}</div>"
+                    ),
+                    icon_size=(22, 22),
+                    icon_anchor=(11, 11),
+                ),
+            ).add_to(layer)
+        else:
+            folium.CircleMarker(
+                location=[candidate["lat"], candidate["lon"]],
+                radius=3,
+                color="#3B82F6",
+                weight=1,
+                fill=True,
+                fill_opacity=0.7,
+                tooltip=tooltip,
+            ).add_to(layer)
+    return layer
+
+
+def show_map(m, extra_layer):
+    """Render the map. `extra_layer` is added without reloading the map, so zoom and position stay."""
+    return st_folium(
+        m,
+        width=None,
+        height=650,
+        returned_objects=["last_object_clicked"],
+        feature_group_to_add=extra_layer,
+        key="main_map",
+    )
+
+
+def clicked_station(map_state, spots, top_stations):
+    """Station key of the igloo or station dot the user just clicked, or None.
+
+    Clicks on anything else (or the same click reported again) return None.
+    """
+    clicked = (map_state or {}).get("last_object_clicked")
+    click_targets = [
+        ({"lat": spot["lat"], "lon": spot["lon"]}, key) for key, spot in spots.items()
+    ] + [
+        ({"lat": station["lat"], "lon": station["lon"]}, (station["lat"], station["lon"]))
+        for station in top_stations
+    ]
+    if clicked and clicked != st.session_state.get("last_click") and click_targets:
+        st.session_state["last_click"] = clicked
+        point = {"lat": clicked["lat"], "lon": clicked["lng"]}
+        target, target_key = min(click_targets, key=lambda item: approximate_km(item[0], point))
+        if approximate_km(target, point) <= CLICK_TOLERANCE_KM:
+            return target_key
+    return None

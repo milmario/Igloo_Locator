@@ -1,0 +1,44 @@
+# IgluDashboard
+
+## Goal
+
+Build a local Switzerland-wide dashboard for identifying potential igloo-building spots. Develop incrementally: visual map and source overlays first, then cached anchor data, spot candidates, filtering, details, and walking routes.
+
+## Decisions
+
+- Python 3.11+
+- Streamlit + Folium + streamlit-folium
+- One local command: `streamlit run app.py`
+- Primary basemap: swisstopo `ch.swisstopo.pixelkarte-farbe`
+- Switzerland-wide view is the default
+- Static data should be cached; snow and avalanche data should be refreshed manually
+- Official swisstopo/GeoAdmin data is preferred for map, slope, elevation, cableways, accommodations, and wildlife zones
+- Snow and new-snow station data are currently from MeteoSwiss and SLF/IMIS
+- Station values and visually interpolated maps must be labeled as estimates until a verified gridded snow product is integrated
+- Walking-route distances must not be treated as straight-line distances
+- SAC data requires explicit permission and is not used here
+
+## Current state
+
+- `app.py` contains the interactive dashboard scaffold.
+- The sidebar provides planned filters and optional data overlays.
+- Verified overlays include swisstopo cableways, winter accommodations, slope over 30°, wildlife rest zones, MeteoSwiss snow stations, and SLF/IMIS snow stations.
+- A visual SLF station HeatMap exists but is not used for filtering.
+- Cableway top stations come from OSM (Overpass) with swisstopo heights, restricted to Switzerland and cached in `cache/`. Only stations with qualifying snow within the radius are shown.
+- Candidates use a 250 m grid around each top station: inside Switzerland, outside wildlife rest zones, no slope ≥ 30° within 50 m, MeteoSwiss snow band, SLF region danger level ≤ the sidebar limit. Ranked by a simple score.
+- The map shows one igloo icon per top station at its best candidate, linked to the station by a line. Stations without a passing spot are hidden. Clicking an igloo or station opens the details panel with the full candidate list.
+- Accommodation at the top station: places within 300 m of the top station (swisstopo winter accommodations plus OSM `tourism=*`), cached in `cache/accommodations.json` for 30 days. Igloos get an amber bed badge; a sidebar toggle keeps only those stations. Winter opening is not known.
+- Slope and wildlife flags per station and radius are static and saved in `cache/grids/` (downloaded once); snow and avalanche checks run on each change.
+- Not implemented: glacier and lake exclusion, slopes above a spot, aspect/elevation-specific avalanche danger, live weather, walking routes.
+- The app uses a dark Streamlit theme and an optionally darkened (CSS-filtered) swisstopo base map.
+
+## Run
+
+```powershell
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+## Source work
+
+Keep source verification in `DATA_SOURCES.md`. Document endpoint, authentication, update rate, licence, attribution, and working status. Do not claim a source works until it is exercised with a script or request.

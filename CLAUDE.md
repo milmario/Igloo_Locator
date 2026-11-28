@@ -30,7 +30,8 @@ Build a local Switzerland-wide dashboard for identifying potential igloo-buildin
 - Accommodation at the top station: places within 300 m of the top station (swisstopo winter accommodations plus OSM `tourism=*`), cached in `cache/accommodations.json` for 30 days. Igloos get an amber bed badge; a sidebar toggle keeps only those stations. Winter opening is not known.
 - Slope and wildlife flags per station and radius are static and saved in `cache/grids/` (downloaded once); snow and avalanche checks run on each change.
 - Not implemented: glacier and lake exclusion, slopes above a spot, aspect/elevation-specific avalanche danger, live weather, walking routes.
-- Snow map display: sidebar switch "Show all snow depths" (default on) draws every MeteoSwiss class in its own colours (classes below the minimum faded) with an on-map legend built from the MeteoSwiss legend; off shows only the areas ≥ minimum in green. Display only; the filters are unchanged.
+- Snow map display: sidebar switch "Show all snow depths" (default on) draws every MeteoSwiss class in its own colours, as strong as the green layer, with an on-map legend built from the MeteoSwiss legend; off shows only the areas ≥ minimum in green. Display only; the filters are unchanged.
+- streamlit-folium only uses the map's own script: CSS and HTML added to the page root are dropped. Add styles and legends with `add_style` / `add_legend` (`MapScript`) in `iglu/ui/map_view.py`, and check visual changes in the running app, not only in exported map HTML.
 - The app uses a dark Streamlit theme and an optionally darkened (CSS-filtered) swisstopo base map.
 
 ## Run

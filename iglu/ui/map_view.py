@@ -1,8 +1,12 @@
 """The Folium map: base map, optional overlays, snow areas, igloo spots and candidate markers."""
+import json
+
 import folium
 import requests
 import streamlit as st
+from branca.element import MacroElement
 from folium.plugins import HeatMap
+from jinja2 import Template
 from streamlit_folium import st_folium
 
 from iglu.config import TOP_ACCOMMODATION_M, TOP_CANDIDATES
@@ -51,6 +55,48 @@ IGLOO_WITH_BED_ICON_HTML = (
 )
 
 
+class MapScript(MacroElement):
+    """JavaScript that runs together with the map, with the Leaflet map available as `map`.
+
+    streamlit-folium only takes over the map's own script, not extra HTML or CSS added to
+    the page, so styles and the legend are added from here.
+    """
+
+    _template = Template(
+        "{% macro script(this, kwargs) %}"
+        "(function (map) { {{ this.code }} })({{ this._parent.get_name() }});"
+        "{% endmacro %}"
+    )
+
+    def __init__(self, code):
+        super().__init__()
+        self._name = "MapScript"
+        self.code = code
+
+
+def add_style(m, css):
+    """Add CSS to the page the map is shown in (once, even if the map is drawn again)."""
+    MapScript(
+        f"var id = 'style-{abs(hash(css))}';"
+        "if (!document.getElementById(id)) {"
+        "  var style = document.createElement('style'); style.id = id;"
+        f"  style.textContent = {json.dumps(css)}; document.head.appendChild(style);"
+        "}"
+    ).add_to(m)
+
+
+def add_legend(m, html):
+    """A legend box in the bottom-right corner of the map."""
+    MapScript(
+        "var legend = L.control({position: 'bottomright'});"
+        "legend.onAdd = function () {"
+        "  var div = L.DomUtil.create('div', 'snow-legend');"
+        f"  div.innerHTML = {json.dumps(html)}; return div;"
+        "};"
+        "legend.addTo(map);"
+    ).add_to(m)
+
+
 def base_map(dark_basemap):
     """Switzerland-wide map on the swisstopo base map, optionally darkened with a CSS filter."""
     m = folium.Map(
@@ -60,23 +106,24 @@ def base_map(dark_basemap):
         max_zoom=18,
         control_scale=True,
         prefer_canvas=True,
+        tiles=None,  # no default OpenStreetMap base map; swisstopo is the only one
     )
 
     folium.TileLayer(
         tiles=SWISSTOPO_TILE_URL,
         name="swisstopo Swiss Map",
-        attr="© swisstopo",
+        # Cableways and accommodations come from OpenStreetMap (ODbL), so it is credited here.
+        attr="© swisstopo · cableways and accommodation © OpenStreetMap contributors",
         max_native_zoom=18,
         overlay=False,
         className="swisstopo-basemap",
     ).add_to(m)
     if dark_basemap:
-        m.get_root().header.add_child(folium.Element(
-            "<style>"
+        add_style(
+            m,
             ".swisstopo-basemap{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6);}"
-            ".leaflet-container{background:#0E1117;}"
-            "</style>"
-        ))
+            ".leaflet-container{background:#0E1117;}",
+        )
     return m
 
 
@@ -249,16 +296,15 @@ def add_slf_surface(m):
 # ---------------------------------------------------------------- snow areas (used by the filters)
 
 MINIMUM_AREA_COLOR = "#22C55E"
-SNOW_CLASS_OPACITY = 0.6
-BELOW_MINIMUM_OPACITY = 0.18
+# Same strength for both views of the snow map.
+SNOW_FILL_OPACITY = 0.58
 
 
 def add_snow_areas(m, minimum_snow, show_snow_classes):
     """Draw the MeteoSwiss snow map with a legend, and return the map's cache key.
 
-    show_snow_classes=True: every snow-depth class in the MeteoSwiss colours; classes
-    below `minimum_snow` are faded. False: only the areas with at least `minimum_snow` cm,
-    in one green.
+    show_snow_classes=True: every snow-depth class in the MeteoSwiss colours.
+    False: only the areas with at least `minimum_snow` cm, in one green.
     Returns None if the snow map could not be loaded; then no igloo spots can be found.
     """
     try:
@@ -277,13 +323,11 @@ def add_snow_areas(m, minimum_snow, show_snow_classes):
                     "fillColor": feature["properties"]["color"],
                     "color": feature["properties"]["color"],
                     "weight": 0,
-                    "fillOpacity": SNOW_CLASS_OPACITY
-                    if feature["properties"]["minimum"] >= minimum_snow
-                    else BELOW_MINIMUM_OPACITY,
+                    "fillOpacity": SNOW_FILL_OPACITY,
                 },
                 overlay=True,
             ).add_to(m)
-            legend = snow_classes_legend(snow_legend_classes(animation_data), minimum_snow, map_date)
+            legend = snow_classes_legend(snow_legend_classes(animation_data), map_date)
         else:
             snow_geojson["features"] = [
                 feature
@@ -297,12 +341,12 @@ def add_snow_areas(m, minimum_snow, show_snow_classes):
                     "fillColor": MINIMUM_AREA_COLOR,
                     "color": "#16A34A",
                     "weight": 0,
-                    "fillOpacity": 0.58,
+                    "fillOpacity": SNOW_FILL_OPACITY,
                 },
                 overlay=True,
             ).add_to(m)
             legend = minimum_area_legend(minimum_snow, map_date)
-        m.get_root().html.add_child(folium.Element(legend))
+        add_legend(m, legend)
 
         # Cache key for everything derived from this snow map. The image URL holds the
         # MeteoSwiss version and the date and time, so a newer map always gets a new key
@@ -339,7 +383,7 @@ def snow_legend_classes(animation_data):
 
 
 LEGEND_BOX_STYLE = (
-    "position:fixed;bottom:24px;right:10px;z-index:9999;background:rgba(14,17,23,.88);"
+    "background:rgba(14,17,23,.88);"
     "color:#E6EDF3;border:1px solid #30363D;border-radius:6px;padding:8px 10px;"
     "font:12px/1.35 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.5);pointer-events:none"
 )
@@ -352,20 +396,16 @@ def legend_swatch(color, opacity):
     )
 
 
-def snow_classes_legend(classes, minimum_snow, map_date):
+def snow_classes_legend(classes, map_date):
     rows = []
     for lower, upper, color in reversed(classes):  # deepest at the top, like a scale
         label = f"{lower}–{upper} cm" if upper else f"≥ {lower} cm"
-        below = lower < minimum_snow
-        opacity = BELOW_MINIMUM_OPACITY * 2 if below else 1
-        text_style = ' style="color:#8B949E"' if below else ""
-        rows.append(f"<div{text_style}>{legend_swatch(color, opacity)}{label}</div>")
+        rows.append(f"<div>{legend_swatch(color, 1)}{label}</div>")
     return (
         f'<div style="{LEGEND_BOX_STYLE}">'
         "<b>Snow depth</b><br>"
         f'<span style="color:#8B949E">MeteoSwiss model, 1 km · estimate<br>{map_date}</span>'
         f'<div style="margin-top:5px">{"".join(rows)}</div>'
-        f'<div style="margin-top:5px;color:#8B949E">Faded: below your minimum ({minimum_snow} cm)</div>'
         "</div>"
     )
 

@@ -45,12 +45,12 @@ def render():
         show_snow_classes = st.toggle(
             "Show all snow depths",
             value=True,
-            help="On: the whole MeteoSwiss snow map in its depth colours, with classes below your "
-            "minimum faded (see the legend on the map). Off: only the areas with at least the "
-            "minimum, in green. The filters use the same map either way.",
+            help="On: the whole MeteoSwiss snow map in its depth colours (legend on the map). "
+            "Off: only the areas with at least the minimum depth, in green. "
+            "The filters use the same map either way.",
         )
         st.caption(
-            "Strong colours meet or exceed this snow depth; faded ones are below it."
+            "All snow depths in colour; switch off to see only the areas with at least this depth."
             if show_snow_classes
             else "Green areas meet or exceed this snow depth."
         )

@@ -60,10 +60,26 @@ def fetch_slf_snow():
     return stations_response.json(), snow_response.json()
 
 
+def latest_snow_by_station(daily_snow):
+    """{station code: newest measurement}.
+
+    The daily-snow service returns more than one day per station (today and yesterday,
+    with yesterday listed last), so the newest `measure_date` is picked explicitly.
+    """
+    latest = {}
+    for item in daily_snow:
+        code = item.get("station_code")
+        if not code:
+            continue
+        if code not in latest or str(item.get("measure_date", "")) > str(latest[code].get("measure_date", "")):
+            latest[code] = item
+    return latest
+
+
 def nearest_slf_station(lat, lon):
     """Nearest SLF/IMIS station with a snow-height value today, as (km, station, measurement), or None."""
     stations, daily_snow = fetch_slf_snow()
-    snow_by_station = {item["station_code"]: item for item in daily_snow if item.get("station_code")}
+    snow_by_station = latest_snow_by_station(daily_snow)
     best = None
     for station in stations:
         measurement = snow_by_station.get(station.get("code"))

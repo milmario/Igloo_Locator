@@ -8,7 +8,13 @@ from streamlit_folium import st_folium
 from iglu.config import TOP_ACCOMMODATION_M, TOP_CANDIDATES
 from iglu.geo import LV95_TO_WGS84, approximate_km
 from iglu.sources.avalanche import avalanche_overlay_geojson
-from iglu.sources.snow import fetch_meteo_snow_map, fetch_slf_snow, fetch_snow_depth, meteoswiss_snow_geojson
+from iglu.sources.snow import (
+    fetch_meteo_snow_map,
+    fetch_slf_snow,
+    fetch_snow_depth,
+    latest_snow_by_station,
+    meteoswiss_snow_geojson,
+)
 
 SWISS_BOUNDS = [[45.75, 5.95], [47.95, 10.55]]
 SWISSTOPO_TILE_URL = (
@@ -162,11 +168,7 @@ def add_meteoswiss_stations(m):
 def add_slf_stations(m):
     try:
         stations, daily_snow = fetch_slf_snow()
-        snow_by_station = {
-            item["station_code"]: item
-            for item in daily_snow
-            if item.get("station_code")
-        }
+        snow_by_station = latest_snow_by_station(daily_snow)
         slf_layer = folium.FeatureGroup(name="SLF/IMIS snow stations", show=True)
 
         for station in stations:
@@ -206,11 +208,7 @@ def add_slf_surface(m):
     """A visual heat map of SLF station values. An estimate for looking only; not used for filtering."""
     try:
         stations, daily_snow = fetch_slf_snow()
-        snow_by_station = {
-            item["station_code"]: item
-            for item in daily_snow
-            if item.get("station_code")
-        }
+        snow_by_station = latest_snow_by_station(daily_snow)
 
         heat_data = []
         for station in stations:

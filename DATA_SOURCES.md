@@ -38,6 +38,7 @@
 - **Snow response:** 264 daily records containing station code, date, snow height (`HS`), and 1-day new snow (`HN_1D`).
 - **Terms:** https://www.slf.ch/en/services-and-products/slf-data-service
 - **Usage:** Optional point overlay. It is not a continuous snow-depth map and is not used for estimated filtering across unmeasured locations.
+- **Two days per station:** `period_in_days=1` returns today and yesterday for each station, with yesterday listed last (checked 2026-11-28). The app picks the newest `measure_date` per station (`latest_snow_by_station`); before that fix it showed yesterday's values.
 
 ## Gridded snow depth
 
@@ -73,6 +74,8 @@
 - **Provider:** MeteoSwiss, using SLF snow modeling for the snow-height product.
 - **Update:** refresh when the app's manual live-snow refresh is used; version discovery is cached for one hour.
 - **Usage:** Transparent colored overlay. It can be used for candidate visualization and, after explicit coordinate/color decoding rules are finalized, for filtering.
+- **Recency:** `animation.json` contains exactly one picture (checked 2026-11-28: one `map_images` entry with one picture, "Messung" 28.11.2026 06:00, version `version__20261128_0456`). The app uses that picture, so it always shows the newest map MeteoSwiss publishes; it re-checks at most one hour later, or at once with the refresh button.
+- **Check against measurements (2026-11-28):** model class at the location of 129 SLF/IMIS stations vs their measured snow height that day: 59 in the same class, 115 (89 %) within one class. Where they differ, the model is usually lower (59 lower, 11 higher). Largest gaps at stations with 120–190 cm measured where the model shows 50–80 cm (L'Ecreuleuse, Trubelboden, Etang de Trente Pas). This supports the decoding and placement, and shows the 1 km model is a smoothed estimate that can be well below a point measurement.
 
 ## OpenStreetMap cableways (Overpass API)
 

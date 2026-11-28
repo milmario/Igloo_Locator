@@ -19,6 +19,8 @@ class Settings:
     show_cableways: bool
     # Publication time of the loaded avalanche bulletin (its cache key), or None if not loaded.
     bulletin_key: str | None
+    # Snow map: all depth classes in colour (True) or only the areas ≥ minimum in green (False).
+    show_snow_classes: bool
     # Optional map overlays.
     show_snow_depth: bool
     show_slf_snow: bool
@@ -40,7 +42,18 @@ def render():
             format_func=lambda value: f"{value} cm",
         )
 
-        st.caption("Green areas meet or exceed this snow depth.")
+        show_snow_classes = st.toggle(
+            "Show all snow depths",
+            value=True,
+            help="On: the whole MeteoSwiss snow map in its depth colours, with classes below your "
+            "minimum faded (see the legend on the map). Off: only the areas with at least the "
+            "minimum, in green. The filters use the same map either way.",
+        )
+        st.caption(
+            "Strong colours meet or exceed this snow depth; faded ones are below it."
+            if show_snow_classes
+            else "Green areas meet or exceed this snow depth."
+        )
 
         with st.expander("Additional map overlays", expanded=False):
             show_snow_depth = st.toggle("MeteoSwiss stations", value=False)
@@ -107,6 +120,7 @@ def render():
         require_accommodation=require_accommodation,
         show_cableways=show_cableways,
         bulletin_key=bulletin_key,
+        show_snow_classes=show_snow_classes,
         show_snow_depth=show_snow_depth,
         show_slf_snow=show_slf_snow,
         show_slf_surface=show_slf_surface,

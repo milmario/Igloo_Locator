@@ -9,6 +9,7 @@ from iglu.config import TOP_ACCOMMODATION_M, TOP_CANDIDATES
 from iglu.geo import LV95_TO_WGS84, approximate_km
 from iglu.sources.avalanche import avalanche_overlay_geojson
 from iglu.sources.snow import (
+    METEO_SNOW_MINIMUMS,
     fetch_meteo_snow_map,
     fetch_slf_snow,
     fetch_snow_depth,
@@ -247,33 +248,62 @@ def add_slf_surface(m):
 
 # ---------------------------------------------------------------- snow areas (used by the filters)
 
-def add_snow_areas(m, minimum_snow):
-    """Draw the MeteoSwiss areas with at least `minimum_snow` cm and return the map's cache key.
+MINIMUM_AREA_COLOR = "#22C55E"
+SNOW_CLASS_OPACITY = 0.6
+BELOW_MINIMUM_OPACITY = 0.18
 
+
+def add_snow_areas(m, minimum_snow, show_snow_classes):
+    """Draw the MeteoSwiss snow map with a legend, and return the map's cache key.
+
+    show_snow_classes=True: every snow-depth class in the MeteoSwiss colours; classes
+    below `minimum_snow` are faded. False: only the areas with at least `minimum_snow` cm,
+    in one green.
     Returns None if the snow map could not be loaded; then no igloo spots can be found.
     """
     try:
         image_data, animation_data = fetch_meteo_snow_map()
         snow_geojson = meteoswiss_snow_geojson(image_data)
-        snow_geojson["features"] = [
-            feature
-            for feature in snow_geojson["features"]
-            if feature["properties"]["minimum"] >= minimum_snow
-        ]
-
-        folium.GeoJson(
-            snow_geojson,
-            name=f"Areas with at least {minimum_snow} cm snow",
-            style_function=lambda feature: {
-                "fillColor": "#22C55E",
-                "color": "#16A34A",
-                "weight": 0,
-                "fillOpacity": 0.58,
-            },
-            overlay=True,
-        ).add_to(m)
-
         picture = animation_data["map_images"][0]["pictures"][0]
+        map_date = f"{picture.get('day', '?')} {picture['timepoint']}"
+
+        if show_snow_classes:
+            # Shallow classes first, so deeper ones are drawn on top.
+            snow_geojson["features"].sort(key=lambda feature: feature["properties"]["minimum"])
+            folium.GeoJson(
+                snow_geojson,
+                name="Snow depth (all classes)",
+                style_function=lambda feature: {
+                    "fillColor": feature["properties"]["color"],
+                    "color": feature["properties"]["color"],
+                    "weight": 0,
+                    "fillOpacity": SNOW_CLASS_OPACITY
+                    if feature["properties"]["minimum"] >= minimum_snow
+                    else BELOW_MINIMUM_OPACITY,
+                },
+                overlay=True,
+            ).add_to(m)
+            legend = snow_classes_legend(snow_legend_classes(animation_data), minimum_snow, map_date)
+        else:
+            snow_geojson["features"] = [
+                feature
+                for feature in snow_geojson["features"]
+                if feature["properties"]["minimum"] >= minimum_snow
+            ]
+            folium.GeoJson(
+                snow_geojson,
+                name=f"Areas with at least {minimum_snow} cm snow",
+                style_function=lambda feature: {
+                    "fillColor": MINIMUM_AREA_COLOR,
+                    "color": "#16A34A",
+                    "weight": 0,
+                    "fillOpacity": 0.58,
+                },
+                overlay=True,
+            ).add_to(m)
+            legend = minimum_area_legend(minimum_snow, map_date)
+        m.get_root().html.add_child(folium.Element(legend))
+
         # Cache key for everything derived from this snow map. The image URL holds the
         # MeteoSwiss version and the date and time, so a newer map always gets a new key
         # (the time of day alone repeats every day).
@@ -286,6 +316,67 @@ def add_snow_areas(m, minimum_snow):
     except (requests.RequestException, ValueError, KeyError) as error:
         st.error(f"Could not load MeteoSwiss snow-height model: {error}")
         return None
+
+
+def snow_legend_classes(animation_data):
+    """[(lower cm, upper cm or None, colour)], shallow first.
+
+    Taken from the legend MeteoSwiss publishes with the map, so the colours always match
+    the data; falls back to the known class colours if the legend is missing.
+    """
+    classes = [
+        (item["min"], item.get("max"), item["color"])
+        for item in animation_data.get("legend") or []
+        if "min" in item and "color" in item
+    ]
+    if not classes:
+        lowers = sorted(METEO_SNOW_MINIMUMS.items(), key=lambda pair: pair[1])
+        classes = [
+            (lower, lowers[index + 1][1] if index + 1 < len(lowers) else None, "#" + color.upper())
+            for index, (color, lower) in enumerate(lowers)
+        ]
+    return sorted(classes, key=lambda item: item[0])
+
+
+LEGEND_BOX_STYLE = (
+    "position:fixed;bottom:24px;right:10px;z-index:9999;background:rgba(14,17,23,.88);"
+    "color:#E6EDF3;border:1px solid #30363D;border-radius:6px;padding:8px 10px;"
+    "font:12px/1.35 sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.5);pointer-events:none"
+)
+
+
+def legend_swatch(color, opacity):
+    return (
+        f'<span style="display:inline-block;width:14px;height:11px;margin-right:6px;'
+        f'vertical-align:-1px;background:{color};opacity:{opacity};outline:1px solid #FFFFFF55"></span>'
+    )
+
+
+def snow_classes_legend(classes, minimum_snow, map_date):
+    rows = []
+    for lower, upper, color in reversed(classes):  # deepest at the top, like a scale
+        label = f"{lower}–{upper} cm" if upper else f"≥ {lower} cm"
+        below = lower < minimum_snow
+        opacity = BELOW_MINIMUM_OPACITY * 2 if below else 1
+        text_style = ' style="color:#8B949E"' if below else ""
+        rows.append(f"<div{text_style}>{legend_swatch(color, opacity)}{label}</div>")
+    return (
+        f'<div style="{LEGEND_BOX_STYLE}">'
+        "<b>Snow depth</b><br>"
+        f'<span style="color:#8B949E">MeteoSwiss model, 1 km · estimate<br>{map_date}</span>'
+        f'<div style="margin-top:5px">{"".join(rows)}</div>'
+        f'<div style="margin-top:5px;color:#8B949E">Faded: below your minimum ({minimum_snow} cm)</div>'
+        "</div>"
+    )
+
+
+def minimum_area_legend(minimum_snow, map_date):
+    return (
+        f'<div style="{LEGEND_BOX_STYLE}">'
+        f"<div>{legend_swatch(MINIMUM_AREA_COLOR, 0.8)}At least {minimum_snow} cm snow</div>"
+        f'<span style="color:#8B949E">MeteoSwiss model, 1 km · estimate · {map_date}</span>'
+        "</div>"
+    )
 
 
 # ---------------------------------------------------------------- igloo spots

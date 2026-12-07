@@ -3,7 +3,8 @@
 Three coordinate systems are in use:
 - WGS84 (EPSG:4326): latitude/longitude, used by the map and OpenStreetMap.
 - LV95 (EPSG:2056): Swiss metres, used by swisstopo services and the candidate grid.
-- LV03 (EPSG:21781): older Swiss metres, used by the MeteoSwiss snow map.
+- LV03 (EPSG:21781): older Swiss metres, used by the MeteoSwiss snow map and the snow indexes.
+- Web Mercator (EPSG:3857): web-map metres, used by the SLF snow map images.
 """
 import numpy as np
 import shapely
@@ -13,6 +14,8 @@ LV95_TO_WGS84 = Transformer.from_crs("EPSG:2056", "EPSG:4326", always_xy=True)
 WGS84_TO_LV95 = Transformer.from_crs("EPSG:4326", "EPSG:2056", always_xy=True)
 LV03_TO_WGS84 = Transformer.from_crs("EPSG:21781", "EPSG:4326", always_xy=True)
 WGS84_TO_LV03 = Transformer.from_crs("EPSG:4326", "EPSG:21781", always_xy=True)
+WEB_MERCATOR_TO_LV03 = Transformer.from_crs("EPSG:3857", "EPSG:21781", always_xy=True)
+WEB_MERCATOR_TO_WGS84 = Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True)
 
 
 def lv95_to_lv03(xs, ys):

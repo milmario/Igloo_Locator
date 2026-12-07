@@ -6,8 +6,9 @@ import requests
 import streamlit as st
 
 from iglu.config import SNOW_BANDS, TOP_ACCOMMODATION_M
-from iglu.sources.avalanche import DANGER_NAMES, bulletin_validity, fetch_avalanche_bulletin
+from iglu.sources.avalanche import DANGER_NAMES, BulletinKey, bulletin_validity, fetch_avalanche_bulletin
 from iglu.sources.snow import fetch_meteo_snow_map, fetch_slf_snow, fetch_snow_depth
+from iglu.sources.snow_history import SLF_SNOW_MAP_FIRST_DAY
 
 
 @dataclass
@@ -17,11 +18,14 @@ class Settings:
     radius_km: int
     require_accommodation: bool
     show_cableways: bool
-    # Publication time of the loaded avalanche bulletin (its cache key), or None if not loaded.
-    bulletin_key: str | None
+    # Day to show: None for today (live data), or a past date (SLF archive).
+    snow_date: datetime.date | None
+    # The loaded avalanche bulletin (BulletinKey, also its cache key), or None if not loaded.
+    bulletin_key: BulletinKey | None
     # Snow map: all depth classes in colour (True) or only the areas ≥ minimum in green (False).
     show_snow_classes: bool
     # Optional map overlays.
+    show_station_history: bool  # past date: stations measured that day
     show_snow_depth: bool
     show_slf_snow: bool
     show_slf_surface: bool
@@ -35,6 +39,23 @@ class Settings:
 def render():
     with st.sidebar:
         st.header("Snow depth")
+        today = datetime.date.today()
+        chosen_date = st.date_input(
+            "Date",
+            value=today,
+            min_value=SLF_SNOW_MAP_FIRST_DAY,
+            max_value=today,
+            format="DD.MM.YYYY",
+            help="Today: live MeteoSwiss snow map. A past date (from "
+            f"{SLF_SNOW_MAP_FIRST_DAY:%d.%m.%Y}): the SLF snow map of that morning, what stations "
+            "measured that day, and that day's avalanche bulletin.",
+        )
+        snow_date = chosen_date if chosen_date < today else None
+        if snow_date:
+            st.caption(
+                f"Showing **{snow_date:%d.%m.%Y}**: SLF snow map (model estimate, 250 m) and that day's "
+                "avalanche bulletin. Cableways and accommodation are today's data."
+            )
         minimum_snow = st.select_slider(
             "Minimum snow depth",
             options=SNOW_BANDS,
@@ -55,10 +76,18 @@ def render():
             else "Green areas meet or exceed this snow depth."
         )
 
-        with st.expander("Additional map overlays", expanded=False):
-            show_snow_depth = st.toggle("MeteoSwiss stations", value=False)
-            show_slf_snow = st.toggle("SLF/IMIS stations", value=False)
-            show_slf_surface = st.toggle("Estimated station surface", value=False)
+        with st.expander("Additional map overlays", expanded=bool(snow_date)):
+            live_only = "Live values; not available for a past date." if snow_date else None
+            show_station_history = bool(snow_date) and st.toggle(
+                "Stations: measured that day",
+                value=True,
+                help="Snow depth measured on the chosen day at SLF stations (IMIS and study plots) "
+                "and MeteoSwiss stations (automatic and manual). The first time this downloads "
+                "about 150 MB of station history, saved for later.",
+            )
+            show_snow_depth = st.toggle("MeteoSwiss stations", value=False, disabled=bool(snow_date), help=live_only) and not snow_date
+            show_slf_snow = st.toggle("SLF/IMIS stations", value=False, disabled=bool(snow_date), help=live_only) and not snow_date
+            show_slf_surface = st.toggle("Estimated station surface", value=False, disabled=bool(snow_date), help=live_only) and not snow_date
             show_winter_huts = st.toggle("Winter accommodations", value=False)
             show_slope = st.toggle("Slope over 30°", value=False)
             show_wildlife = st.toggle("Wildlife rest zones", value=False)
@@ -79,7 +108,7 @@ def render():
             help="Candidates in SLF warning regions above this level are removed. "
             "The region's highest level is used, for all elevations and aspects.",
         )
-        bulletin_key = show_bulletin_status()
+        bulletin_key = show_bulletin_status(snow_date)
 
         if st.button("Refresh snow & avalanche data"):
             fetch_meteo_snow_map.clear()
@@ -119,8 +148,10 @@ def render():
         radius_km=radius_km,
         require_accommodation=require_accommodation,
         show_cableways=show_cableways,
+        snow_date=snow_date,
         bulletin_key=bulletin_key,
         show_snow_classes=show_snow_classes,
+        show_station_history=show_station_history,
         show_snow_depth=show_snow_depth,
         show_slf_snow=show_slf_snow,
         show_slf_surface=show_slf_surface,
@@ -132,18 +163,25 @@ def render():
     )
 
 
-def show_bulletin_status():
-    """Load the avalanche bulletin, show when it was published, and return its key (or None)."""
+def show_bulletin_status(snow_date=None):
+    """Load the avalanche bulletin (today's, or the one of `snow_date`), show when it was published,
+    and return its BulletinKey (or None)."""
     bulletin_key = None
+    day = snow_date.isoformat() if snow_date else None
     try:
-        bulletin = fetch_avalanche_bulletin()
+        bulletin = fetch_avalanche_bulletin(day)
         published, valid_until = bulletin_validity(bulletin)
         if published:
-            bulletin_key = published.isoformat()
+            bulletin_key = BulletinKey(day, published.isoformat())
             local = lambda moment: moment.astimezone().strftime("%d.%m. %H:%M")
-            st.caption(f"SLF bulletin published {local(published)}, valid until {local(valid_until)}.")
-            if valid_until < datetime.datetime.now(datetime.timezone.utc):
-                st.warning("This bulletin has expired. Press refresh to load the current one.")
+            if snow_date:
+                st.caption(f"SLF bulletin of {snow_date:%d.%m.%Y}, published {local(published)}.")
+            else:
+                st.caption(f"SLF bulletin published {local(published)}, valid until {local(valid_until)}.")
+                if valid_until < datetime.datetime.now(datetime.timezone.utc):
+                    st.warning("This bulletin has expired. Press refresh to load the current one.")
+        elif snow_date:
+            st.info(f"No SLF bulletin with danger levels for {snow_date:%d.%m.%Y}; avalanche danger is not checked.")
     except (requests.RequestException, ValueError, KeyError) as error:
         st.error(f"Could not load the avalanche bulletin: {error}")
     return bulletin_key

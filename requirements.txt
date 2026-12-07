@@ -3,6 +3,8 @@ streamlit-folium==0.24.1
 folium==0.20.0
 numpy==1.26.4
 pyarrow==17.0.0
+pandas==2.0.3
+contourpy==1.1.0
 requests==2.32.5
 pyproj==3.7.1
 shapely==2.0.6

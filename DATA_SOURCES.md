@@ -48,6 +48,42 @@
 - **Filtering:** Do not use the HeatMap pixels as filter truth yet. A future implementation should use a verified raster/model or explicitly document an inverse-distance or elevation-aware station estimate.
 - **Next verification target:** Find an official MeteoSwiss/SLF gridded snow-depth or snow water-equivalent product with raster, WMS/WMTS, API, license, update frequency, and resolution documented.
 
+## Past snow conditions (checked 2026-12-07)
+
+Goal: show snow for a past date, e.g. February 2026.
+
+- **MeteoSwiss snow-height map: no archive.** Picture URLs contain the date (`snow-height_20261207_0500.json`), but yesterday's picture, under the current or any guessed version directory, returns 404. Only today's map can be loaded.
+- **KENDA-CH1 analysis grid (`ch.meteoschweiz.ogd-analysis-kenda-ch1`): last 24 hours only**, per its STAC description and temporal extent.
+- **SLF measurement API: last 7 days only.** `period_in_days` accepts only 1, 3 or 7 (`/openapi.json`); date parameters are ignored.
+- **MeteoSwiss station data (open government data): works.**
+  - Automatic stations: `https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/{abbr}/ogd-smn_{abbr}_d_recent.csv`, parameter `htoautd0` (snow depth, 6 UTC). 75 stations active.
+  - Manual stations: `ch.meteoschweiz.ogd-nime`, parameter `hto000d0`. 249 stations active.
+  - Station list and data inventory: `ogd-*_meta_stations.csv`, `ogd-*_meta_datainventory.csv`. The CSV files use `;` and latin-1.
+  - Example: Davos (`DAV`) February 2026: 33 cm on 1.2., 41 cm on 13.2., 87 cm on 21.2.
+  - No authentication. Licence: MeteoSwiss open data, attribution "MeteoSwiss".
+  - The `_d_recent` file covers the current year (from 1.1.); older years should be in `_d_historical` (by its name; not downloaded yet).
+- **SLF measurement history (file download): works.** Found via the EnviDat dataset `imis-measuring-network`, which links "data older than 7 days" to `https://measurement-data.slf.ch`. Plain directory listings, no authentication, files regenerated daily around 04:05 UTC.
+  - IMIS automatic stations, one daily value per station: `https://measurement-data.slf.ch/imis/data/daily_snow_values/daily_snow.csv` (54 MB, 1.2 million rows from 1992 to yesterday). Columns `station_code, measure_date, hyear, HS, HN_1D`. There is also one file per station in `daily_snow_by_station/`, and 30-minute data in `imis/data/by_station/{code}.csv`.
+  - Manual study plots (read by observers each morning): `https://measurement-data.slf.ch/study-plot/data/all-stations.csv` (91 MB, from 1930). Columns `station_code, measure_date, hyear, HS, HN_1D, HNW_1D`.
+  - Station lists with coordinates and elevation: `imis/stations.csv` and `study-plot/stations.csv` (columns `network, station_code, label, active, lon, lat, elevation, station_type`).
+  - Checked 2026-12-07: data up to 2026-12-06. On 15.2.2026 there were 134 IMIS stations with snow depth (1258–2953 m), e.g. Engstligenalp 110 cm, and 99 study plots (230–2690 m), e.g. Weissfluhjoch 118 cm, Mürren 60 cm.
+  - **Licence:** CC BY 4.0, free of charge (https://www.slf.ch/en/services-and-products/slf-data-service/). Required: a clearly visible reference to "WSL Institute for Snow and Avalanche Research SLF" with a link to www.slf.ch. The services must not be used in a way that could overload SLF infrastructure, so download the files once and cache them; don't fetch them on every page load. Some values are raw data that are not checked.
+- **Used by the app** for past dates (`iglu/sources/snow_history.py`): the SLF map below, the SLF and MeteoSwiss station files above, and the SLF bulletin archive (`https://aws.slf.ch/api/bulletin/caaml/en/geojson?activeAt=YYYY-MM-DDT12:00:00.000Z`, checked for 2024-05-01, 2025-02-15 and 2026-02-15; summer days have no danger ratings).
+- **SLF snow-depth map by date: works (not documented).** Found in the White Risk web app's config (`snowMapsBackendBasePath`) and its scripts. White Risk itself only requests `current`, but the same path takes a date:
+  - `https://snow-maps-hs.slf.ch/public/hs/map/HS1D-v2/{YYYY-MM-DD}/encoded` returns a WebP (1421 × 903 px). Response headers: `ch.slf.snow-maps.valid-at` (e.g. `2026-02-15T06:00:00Z`) and `ch.slf.snow-maps.extent` (Web Mercator EPSG:3857 bounds `[minx, miny, maxx, maxy]`). A date with no map returns 404 `{"code":"NO_DATA"}` (or `OUT_OF_SEASON`); a full timestamp returns 422.
+  - Colour classes: `https://snow-maps-hs.slf.ch/public/hs/map/colorscale` (discrete, cm: 1, 20, 50, 80, 120, 200, 300, 400; same colours as the MeteoSwiss map).
+  - Pixel encoding (from the White Risk shader and `getSampleAt`):
+    - B ≥ 128 means there is data.
+    - R is the snow depth as a palette index: class *i* starts at index `floor((start_i − 1) / (400 − 1) · 255)`, and the pixel's index is `floor((R/255 + 0.5/256) · 256)`.
+    - G is the covered fraction; 0.1 < G/255 < 0.5 means partly covered.
+  - Model: SLF operational snow-hydrological service (OSHD), 250 m, assimilating about 440 stations; smoothed for display.
+  - Coverage (checked 2026-12-07): 2024-04-15 is the earliest date found (2024-04-01 and earlier: 404), with gaps (e.g. 2024-11-01: 404). All 28 days of February 2026 are available. Summer dates return 404.
+  - Check against measurements: on 2026-02-15, 226 SLF stations: 115 in the same class, 212 (94 %) within one class, model lower at 84 and higher at 27. On 2026-12-06, 199 stations: 117 same, 196 (98 %) within one class. As with MeteoSwiss, the model is usually lower than the point measurement.
+  - **Licence: not stated.** This is the internal backend of White Risk. The SLF data service (CC BY 4.0) lists measurement data, not these maps. For a private local app: download each day once, cache it, and credit SLF. Before publishing anything, ask data(at)slf.ch.
+- **Other gridded archives:**
+  - OSHD 250 m daily snow depth on Zenodo (doi 10.5281/zenodo.24088217, CC BY 4.0) covers water years 2016–2025 only (to September 2025), about 600 MB per year as NetCDF.
+  - KENDA and the MeteoSwiss map: no archive (see above).
+
 ## Public drinking fountains
 
 - **Result:** Not verified as a dedicated federal swisstopo/GeoAdmin layer.

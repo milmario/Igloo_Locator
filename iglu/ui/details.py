@@ -14,7 +14,8 @@ from iglu.geo import WGS84_TO_LV95
 from iglu.sources.accommodation import accommodations_at, winter_accommodations_near
 from iglu.sources.avalanche import avalanche_levels_at, avalanche_region_index, danger_label
 from iglu.sources.heights import height_key, lookup_heights
-from iglu.sources.snow import nearest_slf_station, snow_band_at
+from iglu.sources.snow import nearest_slf_station, snow_band_at, snow_map_label
+from iglu.sources.snow_history import nearest_station_on
 
 
 def map_geo_admin_link(lat, lon):
@@ -26,7 +27,8 @@ def map_geo_admin_link(lat, lon):
 
 
 def render_station_details(
-    station, is_match, snow_timepoint, minimum_snow, radius_km, bulletin_key, accommodation_key
+    station, is_match, snow_timepoint, minimum_snow, radius_km, bulletin_key, accommodation_key,
+    snow_date=None,
 ):
     st.subheader(station["name"])
     if not is_match:
@@ -51,13 +53,13 @@ def render_station_details(
             st.write("None found.")
         st.caption("From swisstopo winter accommodations and OpenStreetMap. Winter opening and free beds are not known; check before you go.")
 
-    st.markdown("**Snow (MeteoSwiss model estimate, 1 km)**")
+    st.markdown(f"**Snow ({snow_map_label(snow_timepoint)})**")
     if snow_timepoint is None:
         st.write("Snow map unavailable.")
     else:
         band = snow_band_at(snow_timepoint, station["lat"], station["lon"])
         if band is None:
-            st.write("At the station: under 5 cm")
+            st.write("At the station: no snow on the map")
         else:
             lower, upper = band
             st.write(f"At the station: {lower}–{upper} cm" if upper else f"At the station: ≥ {lower} cm")
@@ -81,11 +83,46 @@ def render_station_details(
             st.write(f"{region['names']}: **{danger_label(region['level'], region['subdivision'])}**")
             for problem in region["problems"]:
                 st.caption(f"• {problem}")
-        st.link_button(
-            "Full bulletin on slf.ch",
-            "https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/",
-        )
+        if bulletin_key.day:
+            st.link_button(
+                "Bulletin archive on slf.ch",
+                "https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/archive/",
+            )
+        else:
+            st.link_button(
+                "Full bulletin on slf.ch",
+                "https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/",
+            )
 
+    if snow_date is not None:
+        render_nearest_station_on(snow_date, station)
+    else:
+        render_nearest_slf_station(station)
+
+    render_area_accommodations(station, radius_km)
+
+
+def render_nearest_station_on(day, station):
+    st.markdown(f"**Nearest measured snow on {day:%d.%m.%Y}** (station)")
+    try:
+        nearest = nearest_station_on(day, station["lat"], station["lon"])
+    except (requests.RequestException, ValueError, OSError) as error:
+        nearest = None
+        st.write(f"Could not load station measurements: {error}")
+    if nearest is None:
+        st.write("No station measurement for that day.")
+        return
+    km, measured = nearest
+    elevation = f"{measured['elevation']:.0f} m" if measured.get("elevation") is not None else "? m"
+    new_snow = measured.get("new_snow_cm")
+    st.write(
+        f"{measured['name']}, {elevation}, {km:.1f} km away: **{measured['snow_cm']:.0f} cm**"
+        + (f", new snow 1 day {new_snow:.0f} cm" if new_snow is not None else "")
+    )
+    st.caption(f"{measured['network']}. A point value, not the snow at this station.")
+
+
+def render_nearest_slf_station(station):
     st.markdown("**Nearest measured snow (SLF/IMIS station)**")
     try:
         nearest = nearest_slf_station(station["lat"], station["lon"])
@@ -105,6 +142,8 @@ def render_station_details(
         measured = str(measurement.get("measure_date", "?"))[:10]
         st.caption(f"Measured {measured}. A point value, not the snow at this station.")
 
+
+def render_area_accommodations(station, radius_km):
     st.markdown(f"**Winter accommodations within {radius_km} km** (straight line)")
     try:
         accommodations, truncated = winter_accommodations_near(station["lat"], station["lon"], radius_km)

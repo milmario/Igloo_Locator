@@ -1,17 +1,21 @@
 """Snow data: the MeteoSwiss snow-height model map, and measured station values.
 
 - MeteoSwiss snow-height map: modelled (SLF model), 1 × 1 km, in snow-height classes.
-  This is what the igloo filters use. It is an estimate, not a measurement.
+  This is what the igloo filters use for today. It is an estimate, not a measurement.
+- For a past date the filters use the SLF snow map of that day instead (snow_history.py).
+  `snow_area_index` and `snow_band_at` pick the map from the cache key ("snow timepoint").
 - MeteoSwiss automatic stations and SLF/IMIS stations: point measurements, shown for
   information only.
 """
+import numpy as np
 import requests
 import shapely
 import streamlit as st
 from shapely import Polygon, STRtree
 
-from iglu.config import SNOW_BANDS
+from iglu.config import SLF_LOWEST_CLASS_COUNTS_AS, SNOW_BANDS
 from iglu.geo import LV03_TO_WGS84, WGS84_TO_LV03, approximate_km
+from iglu.sources.snow_history import fetch_slf_snow_map, past_snow_day, slf_snow_polygons_lv03
 
 SNOW_DEPTH_URL = (
     "https://data.geo.admin.ch/ch.meteoschweiz.messwerte-schneehoehe-"
@@ -194,10 +198,20 @@ def meteoswiss_snow_geojson(image_data):
 
 @st.cache_resource(show_spinner=False, max_entries=2 * len(SNOW_BANDS))
 def snow_area_index(snow_timepoint, minimum_snow):
-    """Spatial index of MeteoSwiss snow areas with at least `minimum_snow` cm, in LV03 metres.
+    """Spatial index of the snow areas with at least `minimum_snow` cm, in LV03 metres.
 
-    `snow_timepoint` is only a cache key so a newer snow map builds a new index.
+    `snow_timepoint` says which map: today's MeteoSwiss map (its picture URL, also the cache
+    key so a newer map builds a new index) or the SLF map of a past day (past_snow_timepoint).
     """
+    day = past_snow_day(snow_timepoint)
+    if day is not None:
+        snow_map = fetch_slf_snow_map(day)
+        class_cm = snow_map["class_cm"]
+        counted_cm = np.where((class_cm >= 0) & (class_cm < SLF_LOWEST_CLASS_COUNTS_AS), SLF_LOWEST_CLASS_COUNTS_AS, class_cm)
+        polygons = slf_snow_polygons_lv03(snow_map, counted_cm >= minimum_snow)
+        shapely.prepare(polygons)
+        return STRtree(polygons) if polygons else None
+
     image_data, _ = fetch_meteo_snow_map()
     polygons = []
     for area in image_data["areas"]:
@@ -217,7 +231,7 @@ def snow_area_index(snow_timepoint, minimum_snow):
 
 
 def snow_band_at(snow_timepoint, lat, lon):
-    """Return (lower, upper) cm of the MeteoSwiss snow band at a point, or None below 5 cm."""
+    """Return (lower, upper) cm of the snow band at a point, or None below the lowest band."""
     x, y = WGS84_TO_LV03.transform(lon, lat)
     point = shapely.Point(x, y)
     for index in range(len(SNOW_BANDS) - 1, -1, -1):
@@ -226,3 +240,11 @@ def snow_band_at(snow_timepoint, lat, lon):
             upper = SNOW_BANDS[index + 1] if index + 1 < len(SNOW_BANDS) else None
             return SNOW_BANDS[index], upper
     return None
+
+
+def snow_map_label(snow_timepoint):
+    """Short description of the map behind `snow_timepoint`, e.g. for headings."""
+    day = past_snow_day(snow_timepoint)
+    if day is None:
+        return "MeteoSwiss model estimate, 1 km"
+    return f"SLF model estimate, 250 m, {day:%d.%m.%Y}"

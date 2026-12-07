@@ -14,6 +14,7 @@ Build a local Switzerland-wide dashboard for identifying potential igloo-buildin
 - Static data should be cached; snow and avalanche data should be refreshed manually
 - Official swisstopo/GeoAdmin data is preferred for map, slope, elevation, cableways, accommodations, and wildlife zones
 - Snow and new-snow station data are currently from MeteoSwiss and SLF/IMIS
+- Past dates: SLF snow map by date (undocumented White Risk backend, licence not stated; private local use only, ask SLF before publishing), SLF measurement-data files and MeteoSwiss station files (CC BY / open data), SLF bulletin archive (`activeAt`)
 - Station values and visually interpolated maps must be labeled as estimates until a verified gridded snow product is integrated
 - Walking-route distances must not be treated as straight-line distances
 - SAC data requires explicit permission and is not used here
@@ -30,6 +31,7 @@ Build a local Switzerland-wide dashboard for identifying potential igloo-buildin
 - Accommodation at the top station: places within 300 m of the top station (swisstopo winter accommodations plus OSM `tourism=*`), cached in `cache/accommodations.json` for 30 days. Igloos get an amber bed badge; a sidebar toggle keeps only those stations. Winter opening is not known.
 - Slope and wildlife flags per station and radius are static and saved in `cache/grids/` (downloaded once); snow and avalanche checks run on each change.
 - Not implemented: glacier and lake exclusion, slopes above a spot, aspect/elevation-specific avalanche danger, live weather, walking routes.
+- Past dates: sidebar date picker (from 2024-04-15, the first SLF map). A past date swaps the snow source for the SLF map of that day (`iglu/sources/snow_history.py`), keyed as `slf-hs:YYYY-MM-DD` in place of the MeteoSwiss picture URL, so `snow_area_index`/`snow_band_at` and all filters work unchanged. The SLF map is drawn as an image overlay; its lowest class (1–20 cm) counts as the 5 cm band (`SLF_LOWEST_CLASS_COUNTS_AS`). The avalanche filter uses that day's bulletin (`BulletinKey(day, published)`). Station dots show measured values of that day; live station overlays are disabled. Past maps and station history are kept in `cache/history/` and never refetched once they cover the day. Cableways and accommodation stay today's data.
 - Snow map display: sidebar switch "Show all snow depths" (default on) draws every MeteoSwiss class in its own colours, as strong as the green layer, with an on-map legend built from the MeteoSwiss legend; off shows only the areas ≥ minimum in green. Display only; the filters are unchanged.
 - streamlit-folium only uses the map's own script: CSS and HTML added to the page root are dropped. Add styles and legends with `add_style` / `add_legend` (`MapScript`) in `iglu/ui/map_view.py`, and check visual changes in the running app, not only in exported map HTML.
 - The app uses a dark Streamlit theme and an optionally darkened (CSS-filtered) swisstopo base map.

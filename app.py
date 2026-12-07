@@ -91,8 +91,9 @@ def find_igloo_spots(settings, snow_timepoint, result):
             f" {with_bed} have accommodation at the top station (≤ {TOP_ACCOMMODATION_M} m)."
             if result.accommodation_key is not None else ""
         )
+        on_day = f" on {settings.snow_date:%d.%m.%Y}" if settings.snow_date else ""
         st.caption(
-            f"**{len(result.spots)} igloo spots**, one per top station where a spot passes every filter."
+            f"**{len(result.spots)} igloo spots{on_day}**, one per top station where a spot passes every filter."
             f"{' Showing only those with accommodation at the top station.' if settings.require_accommodation else bed_text} "
             f"{len(result.matches)} of {len(result.top_stations)} top stations have ≥ {settings.minimum_snow} cm snow "
             f"within {settings.radius_km} km. Distances are straight line, not walking distance."
@@ -157,7 +158,9 @@ with map_column:
     # 2. Map with overlays and the snow areas.
     m = map_view.base_map(settings.dark_basemap)
     map_view.add_optional_overlays(m, settings)
-    snow_timepoint = map_view.add_snow_areas(m, settings.minimum_snow, settings.show_snow_classes)
+    snow_timepoint = map_view.add_snow_areas(
+        m, settings.minimum_snow, settings.show_snow_classes, settings.snow_date
+    )
 
     # 3. Igloo spots.
     if settings.show_cableways:
@@ -209,6 +212,7 @@ with detail_column:
             radius_km=settings.radius_km,
             bulletin_key=settings.bulletin_key,
             accommodation_key=igloos.accommodation_key,
+            snow_date=settings.snow_date,
         )
         render_candidates(selected, candidate_result)
         if st.button("Clear selection"):

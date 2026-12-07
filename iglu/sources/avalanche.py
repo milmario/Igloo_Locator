@@ -4,6 +4,7 @@ Only the region's highest level is used, for all elevations and aspects. The bul
 elevation and aspect details are not evaluated yet.
 """
 import datetime
+from typing import NamedTuple
 
 import numpy as np
 import requests
@@ -19,10 +20,22 @@ DANGER_LEVELS = {"low": 1, "moderate": 2, "considerable": 3, "high": 4, "very_hi
 DANGER_NAMES = {1: "low", 2: "moderate", 3: "considerable", 4: "high", 5: "very high"}
 
 
-@st.cache_data(show_spinner="Loading SLF avalanche bulletin…")
-def fetch_avalanche_bulletin():
-    """Current SLF avalanche bulletin (CAAML as GeoJSON). Refreshed only by the manual refresh button."""
-    response = requests.get(AVALANCHE_BULLETIN_URL, headers=HTTP_HEADERS, timeout=60)
+class BulletinKey(NamedTuple):
+    """Identifies a loaded bulletin; used as cache key by everything derived from it."""
+    day: str | None   # ISO date of a past bulletin, None for the current one
+    published: str    # publication time (ISO)
+
+
+@st.cache_data(show_spinner="Loading SLF avalanche bulletin…", max_entries=16)
+def fetch_avalanche_bulletin(day=None):
+    """SLF avalanche bulletin (CAAML as GeoJSON).
+
+    day=None: the current bulletin, refreshed only by the manual refresh button.
+    day="YYYY-MM-DD": the bulletin that was valid at noon (UTC) that day, from the SLF
+    archive (`activeAt`, the same request the White Risk app makes; checked back to 2024).
+    """
+    params = {"activeAt": f"{day}T12:00:00.000Z"} if day else None
+    response = requests.get(AVALANCHE_BULLETIN_URL, params=params, headers=HTTP_HEADERS, timeout=60)
     response.raise_for_status()
     return response.json()
 
@@ -41,9 +54,10 @@ def bulletin_validity(bulletin):
 def avalanche_region_index(publication_key):
     """Warning regions with their danger level, as (STRtree in WGS84, list of region dicts).
 
-    `publication_key` is only a cache key so a new bulletin builds a new index.
+    `publication_key` is a BulletinKey: which bulletin, and the cache key so a new bulletin
+    builds a new index.
     """
-    bulletin = fetch_avalanche_bulletin()
+    bulletin = fetch_avalanche_bulletin(publication_key.day)
     regions = []
     for feature in bulletin.get("features", []):
         properties = feature.get("properties", {})

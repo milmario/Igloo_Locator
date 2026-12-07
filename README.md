@@ -17,6 +17,11 @@ steep terrain, with too little snow or in avalanche regions above your limit, an
 the best remaining spot as an igloo on the map. Top stations with a place to stay get a
 bed badge. Snow values are model estimates; distances are straight line.
 
+Pick a past date in the sidebar (from 15.04.2024) to see that day instead: the SLF snow map
+of that morning, what about 550 SLF and MeteoSwiss stations measured, and that day's
+avalanche bulletin. The igloo search then runs on that day's snow and danger levels.
+The first past date downloads about 150 MB of station history once (kept in `cache/history/`).
+
 ## Code layout
 
 | Path | Job |

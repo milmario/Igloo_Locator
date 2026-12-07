@@ -37,6 +37,11 @@ UNNAMED_STATION_NAMES = {"Cableway station", "Unnamed cableway station"}
 # class a 1 km cell is in, so these are also the only selectable minimum depths.
 SNOW_BANDS = [5, 20, 50, 80, 120, 200, 300, 400]
 
+# The SLF snow map used for past dates has the same classes, except that the lowest one
+# starts at 1 cm instead of 5 cm. That class counts as the 5 cm class, so on a past date
+# "at least 5 cm" means "1 cm or more" on the SLF map.
+SLF_LOWEST_CLASS_COUNTS_AS = 5
+
 # ---------------------------------------------------------------- candidate grid
 
 # Spacing of the candidate points around each top station.

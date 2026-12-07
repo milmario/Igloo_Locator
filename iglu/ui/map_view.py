@@ -1,7 +1,9 @@
 """The Folium map: base map, optional overlays, snow areas, igloo spots and candidate markers."""
+import datetime
 import json
 
 import folium
+import numpy as np
 import requests
 import streamlit as st
 from branca.element import MacroElement
@@ -9,7 +11,7 @@ from folium.plugins import HeatMap
 from jinja2 import Template
 from streamlit_folium import st_folium
 
-from iglu.config import TOP_ACCOMMODATION_M, TOP_CANDIDATES
+from iglu.config import SLF_LOWEST_CLASS_COUNTS_AS, TOP_ACCOMMODATION_M, TOP_CANDIDATES
 from iglu.geo import LV95_TO_WGS84, approximate_km
 from iglu.sources.avalanche import avalanche_overlay_geojson
 from iglu.sources.snow import (
@@ -19,6 +21,14 @@ from iglu.sources.snow import (
     fetch_snow_depth,
     latest_snow_by_station,
     meteoswiss_snow_geojson,
+)
+from iglu.sources.snow_history import (
+    NoSnowMap,
+    fetch_slf_snow_map,
+    past_snow_timepoint,
+    slf_snow_bounds_wgs84,
+    slf_snow_colorscale,
+    stations_measured_on,
 )
 
 SWISS_BOUNDS = [[45.75, 5.95], [47.95, 10.55]]
@@ -97,6 +107,11 @@ def add_legend(m, html):
     ).add_to(m)
 
 
+def add_attribution(m, html):
+    """Add a credit to the map's attribution line (bottom right)."""
+    MapScript(f"map.attributionControl.addAttribution({json.dumps(html)});").add_to(m)
+
+
 def base_map(dark_basemap):
     """Switzerland-wide map on the swisstopo base map, optionally darkened with a CSS filter."""
     m = folium.Map(
@@ -122,8 +137,16 @@ def base_map(dark_basemap):
         add_style(
             m,
             ".swisstopo-basemap{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6);}"
-            ".leaflet-container{background:#0E1117;}",
+            ".leaflet-container{background:#0E1117;}"
+            ".leaflet-control-attribution{background:rgba(14,17,23,.8)!important;color:#9CA3AF}"
+            ".leaflet-control-attribution a{color:#7DD3FC}",
         )
+    # Required by the SLF data terms (CC BY 4.0): a visible source reference with a link.
+    add_attribution(
+        m,
+        'snow and avalanche data: <a href="https://www.slf.ch" target="_blank">WSL Institute for Snow '
+        'and Avalanche Research SLF</a>, <a href="https://www.meteoswiss.admin.ch" target="_blank">MeteoSwiss</a>',
+    )
     return m
 
 
@@ -164,6 +187,8 @@ def add_optional_overlays(m, settings):
                 control=True,
             ).add_to(m)
 
+    if settings.show_station_history and settings.snow_date:
+        add_station_history(m, settings.snow_date)
     if settings.show_snow_depth:
         add_meteoswiss_stations(m)
     if settings.show_slf_snow:
@@ -252,6 +277,52 @@ def add_slf_stations(m):
         st.error(f"Could not refresh SLF snow data: {error}")
 
 
+STATION_NETWORK_OUTLINE = {
+    "SLF IMIS": "#FFFFFF",
+    "SLF study plot": "#FFFFFF",
+    "MeteoSwiss automatic": "#111827",
+    "MeteoSwiss manual": "#111827",
+}
+
+
+def add_station_history(m, day):
+    """Dots for every station that measured snow on `day`, coloured by snow class (measured, not modelled)."""
+    with st.spinner("Loading station measurements of that day (the first time downloads about 150 MB)…"):
+        stations, failed = stations_measured_on(day)
+    if failed:
+        st.warning("Station measurements could not be loaded from " + " and ".join(failed) + ".")
+    steps = slf_snow_colorscale()
+    layer = folium.FeatureGroup(name=f"Snow measured at stations, {day:%d.%m.%Y}", show=True)
+    for station in stations:
+        snow_cm = station["snow_cm"]
+        color = next((step["color"] for step in reversed(steps) if snow_cm >= step["start"]), "#6B7280")
+        new_snow = station.get("new_snow_cm")
+        elevation = f"{station['elevation']:.0f} m" if station.get("elevation") is not None else "? m"
+        has_snow = snow_cm >= 1
+        folium.CircleMarker(
+            location=[station["lat"], station["lon"]],
+            # Small, so the snow map stays visible; stations without snow are faint.
+            radius=4 if has_snow else 2.5,
+            color=STATION_NETWORK_OUTLINE.get(station["network"], "#FFFFFF") if has_snow else "#6B7280",
+            weight=1,
+            opacity=1 if has_snow else 0.6,
+            fill=True,
+            fill_color=color if has_snow else "#6B7280",
+            fill_opacity=0.95 if has_snow else 0.5,
+            tooltip=(
+                f"<b>{station['name']}</b> · {elevation}<br>"
+                f"Snow depth {snow_cm:.0f} cm"
+                + (f", new snow {new_snow:.0f} cm" if new_snow is not None else "")
+                + f"<br>{station['network']}, measured {day:%d.%m.%Y}"
+            ),
+        ).add_to(layer)
+    layer.add_to(m)
+    st.caption(
+        f"{len(stations)} stations reported a snow depth on {day:%d.%m.%Y} (grey: no snow). Dots are "
+        "measured values (white outline SLF, dark outline MeteoSwiss); each tells only about its own spot."
+    )
+
+
 def add_slf_surface(m):
     """A visual heat map of SLF station values. An estimate for looking only; not used for filtering."""
     try:
@@ -300,13 +371,17 @@ MINIMUM_AREA_COLOR = "#22C55E"
 SNOW_FILL_OPACITY = 0.58
 
 
-def add_snow_areas(m, minimum_snow, show_snow_classes):
-    """Draw the MeteoSwiss snow map with a legend, and return the map's cache key.
+def add_snow_areas(m, minimum_snow, show_snow_classes, snow_date=None):
+    """Draw the snow map with a legend, and return the map's cache key ("snow timepoint").
+
+    snow_date=None: today's MeteoSwiss map. A past date: the SLF map of that day.
 
     show_snow_classes=True: every snow-depth class in the MeteoSwiss colours.
     False: only the areas with at least `minimum_snow` cm, in one green.
     Returns None if the snow map could not be loaded; then no igloo spots can be found.
     """
+    if snow_date is not None:
+        return add_past_snow_areas(m, minimum_snow, show_snow_classes, snow_date)
     try:
         image_data, animation_data = fetch_meteo_snow_map()
         snow_geojson = meteoswiss_snow_geojson(image_data)
@@ -362,6 +437,54 @@ def add_snow_areas(m, minimum_snow, show_snow_classes):
         return None
 
 
+def add_past_snow_areas(m, minimum_snow, show_snow_classes, day):
+    """The SLF snow map of a past day, drawn as an image in its snow-class colours."""
+    try:
+        snow_map = fetch_slf_snow_map(day)
+    except NoSnowMap as missing:
+        reason = "it is outside the snow season" if str(missing) == "OUT_OF_SEASON" else "this day is missing in its archive"
+        st.info(f"SLF has no snow map for {day:%d.%m.%Y} ({reason}). Try a day before or after.")
+        return None
+    except (requests.RequestException, ValueError, KeyError, OSError) as error:
+        st.error(f"Could not load the SLF snow map of {day:%d.%m.%Y}: {error}")
+        return None
+
+    steps = slf_snow_colorscale()
+    class_cm = snow_map["class_cm"]
+    valid_at = datetime.datetime.fromisoformat(snow_map["valid_at"].replace("Z", "+00:00")).astimezone()
+    map_date = f"{valid_at:%d.%m.%Y %H:%M}"
+    rgba = np.zeros(class_cm.shape + (4,), dtype=np.uint8)
+    if show_snow_classes:
+        for step in steps:
+            rgba[class_cm == step["start"]] = hex_rgba(step["color"])
+        classes = [
+            (step["start"], steps[index + 1]["start"] if index + 1 < len(steps) else None, step["color"])
+            for index, step in enumerate(steps)
+        ]
+        legend = snow_classes_legend(classes, map_date, "SLF model, 250 m · estimate")
+    else:
+        # Same rule as the filters: the lowest SLF class counts as the 5 cm class.
+        counted = np.where((class_cm >= 0) & (class_cm < SLF_LOWEST_CLASS_COUNTS_AS), SLF_LOWEST_CLASS_COUNTS_AS, class_cm)
+        rgba[counted >= minimum_snow] = hex_rgba(MINIMUM_AREA_COLOR)
+        legend = minimum_area_legend(minimum_snow, map_date, "SLF model, 250 m · estimate")
+    folium.raster_layers.ImageOverlay(
+        image=rgba,
+        bounds=slf_snow_bounds_wgs84(snow_map),
+        opacity=SNOW_FILL_OPACITY,
+        name="Snow depth (all classes)" if show_snow_classes else f"Areas with at least {minimum_snow} cm snow",
+        interactive=False,
+        overlay=True,
+    ).add_to(m)
+    add_legend(m, legend)
+    st.caption(f"SLF snow height — {map_date} (modelled, 250 m; past date)")
+    return past_snow_timepoint(day)
+
+
+def hex_rgba(color):
+    color = color.lstrip("#")
+    return [int(color[index:index + 2], 16) for index in (0, 2, 4)] + [255]
+
+
 def snow_legend_classes(animation_data):
     """[(lower cm, upper cm or None, colour)], shallow first.
 
@@ -396,7 +519,7 @@ def legend_swatch(color, opacity):
     )
 
 
-def snow_classes_legend(classes, map_date):
+def snow_classes_legend(classes, map_date, source="MeteoSwiss model, 1 km · estimate"):
     rows = []
     for lower, upper, color in reversed(classes):  # deepest at the top, like a scale
         label = f"{lower}–{upper} cm" if upper else f"≥ {lower} cm"
@@ -404,17 +527,17 @@ def snow_classes_legend(classes, map_date):
     return (
         f'<div style="{LEGEND_BOX_STYLE}">'
         "<b>Snow depth</b><br>"
-        f'<span style="color:#8B949E">MeteoSwiss model, 1 km · estimate<br>{map_date}</span>'
+        f'<span style="color:#8B949E">{source}<br>{map_date}</span>'
         f'<div style="margin-top:5px">{"".join(rows)}</div>'
         "</div>"
     )
 
 
-def minimum_area_legend(minimum_snow, map_date):
+def minimum_area_legend(minimum_snow, map_date, source="MeteoSwiss model, 1 km · estimate"):
     return (
         f'<div style="{LEGEND_BOX_STYLE}">'
         f"<div>{legend_swatch(MINIMUM_AREA_COLOR, 0.8)}At least {minimum_snow} cm snow</div>"
-        f'<span style="color:#8B949E">MeteoSwiss model, 1 km · estimate · {map_date}</span>'
+        f'<span style="color:#8B949E">{source} · {map_date}</span>'
         "</div>"
     )
 

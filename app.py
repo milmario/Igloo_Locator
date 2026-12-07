@@ -11,6 +11,8 @@ This file only wires the pieces together, in the order the page is built:
    → accommodation at the top station            iglu/sources/accommodation.py
 4. Selected station: candidate markers on the map and the details panel
                                                  iglu/ui/details.py
+5. Spot check: any other click on the map is evaluated point by point
+                                                 iglu/spot_check.py
 
 The rules and thresholds are in iglu/config.py.
 """
@@ -25,9 +27,10 @@ from iglu.config import TOP_ACCOMMODATION_M
 from iglu.sources.accommodation import accommodations_at, fetch_accommodations
 from iglu.sources.avalanche import DANGER_NAMES
 from iglu.sources.cableways import CABLEWAY_CACHE_MAX_AGE, fetch_cableway_network
+from iglu.spot_check import check_spot
 from iglu.stations import find_top_stations, relevant_top_stations
 from iglu.ui import map_view, sidebar
-from iglu.ui.details import render_candidates, render_station_details
+from iglu.ui.details import render_candidates, render_spot_check, render_station_details
 
 st.set_page_config(page_title="IgluDashboard", layout="wide")
 
@@ -192,17 +195,40 @@ with map_column:
 
     # The igloo icon already marks the best candidate, so #1 is not drawn again.
     layer = map_view.candidate_layer(candidate_result, skip_best=selected_key in igloos.spots)
+    selected_point = st.session_state.get("selected_point")
+    map_view.add_spot_marker(layer, selected_point)
     map_state = map_view.show_map(m, layer)
 
-    clicked_key = map_view.clicked_station(map_state, igloos.spots, igloos.top_stations)
-    if clicked_key is not None and clicked_key != selected_key:
-        st.session_state["selected_station"] = clicked_key
+    # 5. A click on an igloo or station selects it; any other click checks that point.
+    click = map_view.map_click(map_state, igloos.spots, igloos.top_stations)
+    if click is not None:
+        kind, value = click
+        if kind == "station":
+            st.session_state["selected_station"] = value
+            st.session_state.pop("selected_point", None)
+        else:
+            st.session_state["selected_point"] = value
         st.rerun()
 
 with detail_column:
-    if selected is None:
+    if selected_point is not None:
+        try:
+            spot = check_spot(
+                selected_point[0], selected_point[1], igloos.top_stations, snow_timepoint,
+                settings.minimum_snow, settings.max_danger, settings.radius_km, settings.bulletin_key,
+            )
+            render_spot_check(spot, snow_timepoint, settings.snow_date, igloos.accommodation_key)
+        except (requests.RequestException, ValueError, KeyError, OSError) as error:
+            st.error(f"Could not check this spot: {error}")
+        if st.button("Close spot check"):
+            del st.session_state["selected_point"]
+            st.rerun()
+    elif selected is None:
         st.subheader("Details")
-        st.info("Click an igloo or its top station on the map to see details and more candidate spots.")
+        st.info(
+            "Click an igloo or its top station to see details and more candidate spots. "
+            "Click anywhere else on the map to check that spot."
+        )
     else:
         render_station_details(
             selected,

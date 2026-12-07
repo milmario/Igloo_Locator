@@ -681,34 +681,66 @@ def candidate_layer(candidate_result, skip_best):
     return layer
 
 
+def add_spot_marker(layer, spot):
+    """Pin for the spot being checked (a clicked point), as (lat, lon)."""
+    if spot is None:
+        return
+    folium.Marker(
+        location=list(spot),
+        tooltip="Spot check",
+        icon=folium.DivIcon(
+            html=(
+                '<svg width="22" height="30" viewBox="0 0 22 30" xmlns="http://www.w3.org/2000/svg" '
+                'style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))">'
+                '<path d="M11 29 C11 29 2 17 2 11 A9 9 0 0 1 20 11 C20 17 11 29 11 29 Z" '
+                'fill="#E11D48" stroke="#fff" stroke-width="2"/>'
+                '<circle cx="11" cy="11" r="3.5" fill="#fff"/></svg>'
+            ),
+            icon_size=(22, 30),
+            icon_anchor=(11, 29),
+        ),
+    ).add_to(layer)
+
+
 def show_map(m, extra_layer):
     """Render the map. `extra_layer` is added without reloading the map, so zoom and position stay."""
     return st_folium(
         m,
         width=None,
         height=650,
-        returned_objects=["last_object_clicked"],
+        returned_objects=["last_object_clicked", "last_clicked"],
         feature_group_to_add=extra_layer,
         key="main_map",
     )
 
 
-def clicked_station(map_state, spots, top_stations):
-    """Station key of the igloo or station dot the user just clicked, or None.
+def map_click(map_state, spots, top_stations):
+    """What the user just clicked: ("station", station key), ("point", (lat, lon)) or None.
 
-    Clicks on anything else (or the same click reported again) return None.
+    A click on (or within CLICK_TOLERANCE_KM of) an igloo or top station selects the station.
+    Any other click, on the map or on another marker, is a point to check. Marker clicks report
+    the marker's own position, so clicking a candidate dot checks exactly that candidate.
+    The same click reported again on a rerun returns None.
     """
-    clicked = (map_state or {}).get("last_object_clicked")
+    state = map_state or {}
+    clicked_object, clicked_map = state.get("last_object_clicked"), state.get("last_clicked")
+    previous_object, previous_map = st.session_state.get("last_click", (None, None))
+    if (clicked_object, clicked_map) == (previous_object, previous_map):
+        return None
+    st.session_state["last_click"] = (clicked_object, clicked_map)
+    # A marker click can also reach the map; the object's position is the exact one.
+    clicked = clicked_object if clicked_object and clicked_object != previous_object else clicked_map
+    if not clicked:
+        return None
+    point = {"lat": clicked["lat"], "lon": clicked["lng"]}
     click_targets = [
         ({"lat": spot["lat"], "lon": spot["lon"]}, key) for key, spot in spots.items()
     ] + [
         ({"lat": station["lat"], "lon": station["lon"]}, (station["lat"], station["lon"]))
         for station in top_stations
     ]
-    if clicked and clicked != st.session_state.get("last_click") and click_targets:
-        st.session_state["last_click"] = clicked
-        point = {"lat": clicked["lat"], "lon": clicked["lng"]}
+    if click_targets:
         target, target_key = min(click_targets, key=lambda item: approximate_km(item[0], point))
         if approximate_km(target, point) <= CLICK_TOLERANCE_KM:
-            return target_key
-    return None
+            return "station", target_key
+    return "point", (point["lat"], point["lon"])

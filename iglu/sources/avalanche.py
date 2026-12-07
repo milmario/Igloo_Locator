@@ -74,18 +74,43 @@ def avalanche_region_index(publication_key):
             if DANGER_LEVELS.get(rating.get("mainValue"), 0) == level:
                 subdivision = rating.get("customData", {}).get("CH", {}).get("subdivision")
         problems = []
+        problem_details = []
         for problem in properties.get("avalancheProblems") or []:
             text = problem.get("customData", {}).get("CH", {}).get("coreZoneText")
             label = problem.get("problemType", "").replace("_", " ")
             entry = f"{label}: {text}" if text else label
             if entry and entry not in problems:
                 problems.append(entry)
+            elevation = problem.get("elevation") or {}
+            problem_details.append({
+                "type": label,
+                "level": DANGER_LEVELS.get(problem.get("dangerRatingValue"), 0),
+                "subdivision": problem.get("customData", {}).get("CH", {}).get("subdivision"),
+                "lower": elevation.get("lowerBound"),
+                "upper": elevation.get("upperBound"),
+                "aspects": problem.get("aspects") or [],
+                "period": problem.get("validTimePeriod"),
+            })
+        rating_details = []
+        for rating in ratings:
+            elevation = rating.get("elevation") or {}
+            rating_details.append({
+                "level": DANGER_LEVELS.get(rating.get("mainValue"), 0),
+                "subdivision": rating.get("customData", {}).get("CH", {}).get("subdivision"),
+                "lower": elevation.get("lowerBound"),
+                "upper": elevation.get("upperBound"),
+                "period": rating.get("validTimePeriod"),
+            })
         regions.append({
             "geometry": geometry,
             "names": ", ".join(region.get("name", "") for region in properties.get("regions", [])),
             "level": level,
             "subdivision": subdivision,
             "problems": problems,
+            # Per rating / problem: level and the elevation band (bounds are metres as text,
+            # or "treeline") and aspects it applies to, as published.
+            "ratings": rating_details,
+            "problem_details": problem_details,
             "fill": properties.get("fill") if properties.get("fill") not in (None, "null") else None,
         })
     return STRtree([region["geometry"] for region in regions]), regions

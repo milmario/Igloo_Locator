@@ -173,9 +173,25 @@ Goal: show snow for a past date, e.g. February 2026.
 - **Authentication:** None
 - **Update:** twice daily (around 08:00 and 17:00 local) in season
 - **Result:** Working on 2026-11-22: 149 regions, 119 rated (73 considerable, 42 moderate, 4 low), 30 without a rating yet.
-- **Usage:** Candidate filter "highest acceptable danger level" using each region's highest `mainValue`, ignoring elevation and aspect (conservative). Candidates outside every warning region are removed. Unrated regions pass but are labelled "not rated". Optional map overlay with SLF's fill colours.
+- **Usage:** Candidate filter "highest acceptable danger level" using each region's highest `mainValue`, ignoring elevation and aspect (conservative). The spot check also lists each avalanche problem's elevation band and aspects and says whether it applies at the spot's elevation ("treeline" is taken as 2000 m). Candidates outside every warning region are removed. Unrated regions pass but are labelled "not rated". Optional map overlay with SLF's fill colours.
 - **Refresh:** manual only (sidebar button); the app warns when `validTime.endTime` has passed.
 - **Terms:** https://www.slf.ch/en/services-and-products/slf-data-service
+
+## swisstopo height profiles (spot check)
+
+- **Endpoint:** `https://api3.geo.admin.ch/rest/services/profile.json?geom={"type":"LineString","coordinates":[[E1,N1],[E2,N2]]}&sr=2056&nb_points=51&distinct_points=true`
+- **Response:** list of points with `dist`, `easting`, `northing` and `alts` (`COMB`, `DTM2`, `DTM25`); `COMB` is used (2 m model where available).
+- **Authentication:** None. **Licence:** swisstopo open government data, "© swisstopo".
+- **Result:** Working on 2026-12-07: a 600 m line with 61 points took 0.06 s; heights at Mitteltälli (Davos) 2414–2464 m, matching the map.
+- **Usage:** Spot check only. 8 profiles of 500 m from the clicked point (N, NE, …, NW) at 10 m steps: slope and aspect at the spot from the points 20 m away, and the heights of steep (≥ 30°, slope WMS above) terrain uphill. Cached 30 days in memory.
+
+## swissTLMRegio land cover (spot check)
+
+- **Endpoint:** GeoAdmin `identify` with `layers=all:ch.swisstopo.vec200-landcover`, `geometryType=esriGeometryPoint`, `tolerance=0` (needs `imageDisplay` and `mapExtent`)
+- **Fields used:** `objval` (e.g. `Gletscher`, `See`, `Wald`, `Fels`, `Siedl`) and `objname1` (name, `N_A` if none). No result means open land.
+- **Result:** Working on 2026-12-07: Konkordiaplatz → `Gletscher`, Davoser See → `See`, Mitteltälli and Pischa → no area (open land).
+- **Scale:** 1:200 000, so small glaciers, lakes and forest edges can be missed. `ch.swisstopo.vec25-primaerflaechen` was tried first but returns no class attribute.
+- **Usage:** Spot check extra "not on glacier, lake or in forest"; not a filter yet.
 
 ## Swiss national boundary
 

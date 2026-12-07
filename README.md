@@ -22,6 +22,12 @@ of that morning, what about 550 SLF and MeteoSwiss stations measured, and that d
 avalanche bulletin. The igloo search then runs on that day's snow and danger levels.
 The first past date downloads about 150 MB of station history once (kept in `cache/history/`).
 
+Click anywhere on the map (other than an igloo or station) to check that spot: each igloo-spot
+filter with pass or fail and why, the slope and aspect, steep slopes above the spot, the
+snow class and nearest measurement, whether the bulletin's danger applies at that elevation,
+glacier, lake or forest, the nearest top stations and places to stay. Clicking a candidate
+dot checks that candidate.
+
 ## Code layout
 
 | Path | Job |
@@ -30,6 +36,7 @@ The first past date downloads about 150 MB of station history once (kept in `cac
 | `iglu/config.py` | All rules and thresholds, each with its reason |
 | `iglu/stations.py` | How a cableway top station is found |
 | `iglu/candidates.py` | The grid around a station, the filters in order, and the score |
+| `iglu/spot_check.py` | Evaluates one clicked point: the same filters plus terrain extras |
 | `iglu/geo.py` | Coordinate systems and geometry helpers |
 | `iglu/sources/` | One module per data source: download and cache, no rules |
 | `iglu/ui/` | Streamlit sidebar, map and details panel |

@@ -1,4 +1,4 @@
-"""The details panel for the selected top station, and its candidate list."""
+"""The details panel: the selected top station and its candidate list, or a spot check of a clicked point."""
 import requests
 import streamlit as st
 
@@ -7,6 +7,10 @@ from iglu.config import (
     SCORE_WEIGHT_GENTLE,
     SCORE_WEIGHT_SNOW,
     STEEP_CONTEXT_M,
+    PROFILE_STEP_M,
+    SLOPE_ABOVE_ALPHA_DEG,
+    SLOPE_ABOVE_SEARCH_M,
+    SPOT_CHECK_ACCOMMODATION_M,
     TOP_ACCOMMODATION_M,
     TOP_CANDIDATES,
 )
@@ -16,6 +20,7 @@ from iglu.sources.avalanche import avalanche_levels_at, avalanche_region_index, 
 from iglu.sources.heights import height_key, lookup_heights
 from iglu.sources.snow import nearest_slf_station, snow_band_at, snow_map_label
 from iglu.sources.snow_history import nearest_station_on
+from iglu.spot_check import band_text
 
 
 def map_geo_admin_link(lat, lon):
@@ -119,7 +124,7 @@ def render_nearest_station_on(day, station):
         f"{measured['name']}, {elevation}, {km:.1f} km away: **{measured['snow_cm']:.0f} cm**"
         + (f", new snow 1 day {new_snow:.0f} cm" if new_snow is not None else "")
     )
-    st.caption(f"{measured['network']}. A point value, not the snow at this station.")
+    st.caption(f"{measured['network']}. A point value, not the snow at this place.")
 
 
 def render_nearest_slf_station(station):
@@ -140,7 +145,7 @@ def render_nearest_slf_station(station):
             + (f", new snow 1 day {new_snow:.0f} cm" if isinstance(new_snow, (int, float)) else "")
         )
         measured = str(measurement.get("measure_date", "?"))[:10]
-        st.caption(f"Measured {measured}. A point value, not the snow at this station.")
+        st.caption(f"Measured {measured}. A point value, not the snow at this place.")
 
 
 def render_area_accommodations(station, radius_km):
@@ -217,3 +222,114 @@ def render_candidates(station, candidate_result):
         format_func=lambda index: f"#{index + 1} · {top[index]['distance_m'] / 1000:.1f} km · {top[index]['snow_band']}",
     )
     st.link_button("Open candidate", map_geo_admin_link(top[choice]["lat"], top[choice]["lon"]))
+
+
+# ---------------------------------------------------------------- spot check (any clicked point)
+
+CHECK_ICONS = {True: "✅", False: "❌", None: "❔"}
+
+
+def render_spot_check(spot, snow_timepoint, snow_date, accommodation_key):
+    """Details panel for a clicked point: each filter with pass/fail and why, then the details."""
+    elevation = spot.get("elevation")
+    st.subheader("Spot check")
+    st.caption(
+        f"{spot['lat']:.5f}, {spot['lon']:.5f}"
+        + (f" · **{elevation:.0f} m**" if elevation is not None else "")
+        + (f" · {snow_date:%d.%m.%Y}" if snow_date else "")
+    )
+    for error in spot["errors"]:
+        st.warning(error)
+
+    filters = [check for check in spot["checks"] if check["filter"]]
+    extras = [check for check in spot["checks"] if not check["filter"]]
+    failed = [check for check in filters if check["ok"] is False]
+    if failed:
+        st.error("Not an igloo spot with the current settings: " + "; ".join(check["label"] for check in failed) + ".")
+    elif all(check["ok"] for check in filters):
+        st.success("Passes every igloo-spot filter with the current settings.")
+
+    st.markdown("**Igloo-spot filters**")
+    for check in filters:
+        st.markdown(f"{CHECK_ICONS[check['ok']]} {check['label']}" + (f"  \n<small>{check['detail']}</small>" if check["detail"] else ""), unsafe_allow_html=True)
+    st.markdown("**Extra checks** (not used as filters yet)")
+    for check in extras:
+        st.markdown(f"{CHECK_ICONS[check['ok']]} {check['label']}" + (f"  \n<small>{check['detail']}</small>" if check["detail"] else ""), unsafe_allow_html=True)
+
+    if "slope_deg" in spot:
+        st.markdown("**Terrain** (swisstopo height model)")
+        col_slope, col_aspect = st.columns(2)
+        col_slope.metric("Slope at the spot", f"{spot['slope_deg']:.0f}°")
+        col_aspect.metric("Faces", spot["aspect"])
+        above = spot.get("slope_above") or []
+        if above:
+            rows = [
+                {
+                    "Direction": item["direction"],
+                    "Dist. m": round(item["distance_m"]),
+                    "Higher m": round(item["above_m"]),
+                    "Angle": f"{item['alpha_deg']:.0f}°",
+                    "Could reach": "yes" if item["reaches"] else "no",
+                }
+                for item in above
+            ]
+            st.caption(f"Steep terrain (≥ 30°) higher than the spot, steepest line per direction, within {SLOPE_ABOVE_SEARCH_M} m:")
+            st.dataframe(rows, hide_index=True, use_container_width=True)
+        st.caption(
+            f"Slope over a {4 * PROFILE_STEP_M} m baseline. 'Could reach': the line from the spot up to the "
+            f"steep terrain is ≥ {SLOPE_ABOVE_ALPHA_DEG}° (rough runout rule). Checked along 8 directions only; "
+            "judge the terrain on site."
+        )
+
+    st.markdown(f"**Snow ({snow_map_label(snow_timepoint)})**")
+    band = spot.get("snow_band")
+    if snow_timepoint is None:
+        st.write("Snow map unavailable.")
+    elif band is None:
+        st.write("No snow on the map here.")
+    else:
+        lower, upper = band
+        st.write(f"Map class: **{lower}–{upper} cm**" if upper else f"Map class: **≥ {lower} cm**")
+    if snow_date is not None:
+        render_nearest_station_on(snow_date, spot)
+    else:
+        render_nearest_slf_station(spot)
+
+    region = spot.get("region")
+    st.markdown("**Avalanche bulletin (SLF)**")
+    if region is None:
+        st.write("No bulletin or no warning region here.")
+    else:
+        st.write(f"{region['names']}: **{danger_label(region['level'], region['subdivision'])}** (region's highest level)")
+        details = region["problem_details"]
+        if details and elevation is not None:
+            here = spot.get("problems_here", [])
+            for problem in details:
+                applies = problem in here
+                aspects = "all aspects" if len(problem["aspects"]) == 8 else ", ".join(problem["aspects"]) or "aspects not given"
+                st.caption(
+                    f"{'⚠️' if applies else '◻️'} {problem['type']}: "
+                    f"{danger_label(problem['level'], problem['subdivision'])}, {band_text(problem)}, {aspects}"
+                    f" — {'applies' if applies else 'does not apply'} at {elevation:.0f} m"
+                )
+            if not here:
+                st.caption("The bulletin names no avalanche problem at this elevation; the danger there is usually lower than the region's level.")
+        st.caption("The danger level describes avalanche terrain (slopes ≥ 30° and their runouts). A flat spot with no steep slope above is much less exposed, but the bulletin does not rate single spots.")
+
+    stations = spot.get("stations") or []
+    if stations:
+        st.markdown("**Nearest top stations** (straight line, not walking)")
+        for station in stations:
+            difference = f", {elevation - station['elevation']:+.0f} m from the station" if elevation is not None else ""
+            st.write(f"- {station['name']} ({station['elevation']:.0f} m): {station['distance_m'] / 1000:.2f} km{difference}")
+
+    if accommodation_key is not None:
+        beds = accommodations_at(accommodation_key, spot["lat"], spot["lon"], radius_m=SPOT_CHECK_ACCOMMODATION_M)
+        st.markdown(f"**Places to stay within {SPOT_CHECK_ACCOMMODATION_M / 1000:.0f} km**")
+        if beds:
+            for item in beds[:5]:
+                st.write(f"- 🛏 {item['name']}, {item['kind'].lower()}, {item['distance_m']:.0f} m")
+        else:
+            st.write("None found.")
+
+    st.link_button("Open in map.geo.admin.ch", map_geo_admin_link(spot["lat"], spot["lon"]))

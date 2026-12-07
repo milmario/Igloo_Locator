@@ -77,3 +77,25 @@ ACCOMMODATION_DUPLICATE_M = 100
 
 # Numbered candidate markers shown for the selected station (the rest are small dots).
 TOP_CANDIDATES = 10
+
+# ---------------------------------------------------------------- spot check (click anywhere on the map)
+
+# Terrain profiles are sampled every PROFILE_STEP_M along 8 compass directions, out to
+# SLOPE_ABOVE_SEARCH_M from the spot. The slope at the spot uses the points PROFILE_STEP_M * 2
+# away on each side (a 40 m baseline, like a small igloo site).
+PROFILE_STEP_M = 10
+SLOPE_ABOVE_SEARCH_M = 500
+
+# Slope above the spot: terrain ≥ 30° higher up can release an avalanche. A rough screening
+# rule (alpha angle): an avalanche from there can reach the spot if the line from the spot up
+# to that terrain is at least this steep. Typical runouts stop around 20–30°; 20° is cautious.
+# Not a replacement for judging the terrain on site.
+SLOPE_ABOVE_ALPHA_DEG = 20
+
+# How many nearby top stations, and how far to look for places to stay, in the spot check.
+SPOT_CHECK_STATIONS = 3
+SPOT_CHECK_ACCOMMODATION_M = 1000
+
+# Some bulletin problems are bounded by "treeline" instead of metres; the spot check takes it
+# as this height (the Swiss treeline is roughly 1800–2200 m).
+BULLETIN_TREELINE_M = 2000

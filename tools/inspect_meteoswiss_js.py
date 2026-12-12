@@ -2,7 +2,7 @@ import glob
 import re
 
 matches = set()
-for path in glob.glob(r"d:\meteoswiss-*.js"):
+for path in glob.glob("cache/research/meteoswiss-*.js"):
     text = open(path, encoding="utf-8").read()
     for found in re.findall(r"https?://[^\"'\s\\]+", text):
         cleaned = found.rstrip(";,)}]")

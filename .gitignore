@@ -6,3 +6,8 @@ venv/
 .streamlit/secrets.toml
 cache/
 *.log
+
+# Editors and OS
+.idea/
+.DS_Store
+Thumbs.db

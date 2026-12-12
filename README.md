@@ -1,34 +1,131 @@
 # IgluDashboard
 
-Local dashboard for finding igloo-building spots near Swiss cableway top stations.
+A local dashboard for finding places in Switzerland to build an igloo, near cableway top
+stations. It runs on your own computer as a [Streamlit](https://streamlit.io) app and uses
+public Swiss data: swisstopo maps, the MeteoSwiss snow-height model, SLF/IMIS station
+measurements and the SLF avalanche bulletin.
 
-## Run
+![IgluDashboard: snow depth map of Switzerland with igloo spots](docs/screenshot.png)
 
-```powershell
-python -m pip install -r requirements.txt
-streamlit run app.py
-```
+> **Safety.** This is a planning aid, not a safety tool. Snow values are model estimates
+> or point measurements, distances are straight lines, and the avalanche filter only uses
+> the regional danger level. Always read the full [SLF avalanche bulletin](https://www.slf.ch),
+> judge the terrain on site, and follow local rules and wildlife rest zones.
 
 ## What it does
 
-For every cableway top station in Switzerland with enough modelled snow nearby, it lays a
-250 m grid of points around the station, removes points in wildlife rest zones, near
-steep terrain, with too little snow or in avalanche regions above your limit, and shows
-the best remaining spot as an igloo on the map. Top stations with a place to stay get a
-bed badge. Snow values are model estimates; distances are straight line.
+- **Igloo spots.** For every cableway top station in Switzerland with enough snow nearby, it
+  lays a 250 m grid of points around the station and removes points that are outside
+  Switzerland, in a wildlife rest zone, within 50 m of slopes of 30° or more, below your
+  minimum snow depth, or in an avalanche region above your danger limit. The best remaining
+  spot is shown as an igloo, linked to its station. Stations with a place to stay within
+  300 m get a bed badge.
+- **Details.** Click an igloo or top station to see its station data and the full list of
+  candidate spots.
+- **Spot check.** Switch on *Check a spot* above the map, then click anywhere: you get every
+  igloo-spot filter with pass or fail and why, slope and aspect, steep slopes above the spot,
+  whether the bulletin's avalanche problems apply at that elevation, glacier/lake/forest,
+  nearby top stations and places to stay. With the switch off, clicks only open popups.
+- **Past dates.** Pick a date from 15.04.2024 in the sidebar to see that day: the SLF snow
+  map, what about 550 SLF and MeteoSwiss stations measured, and that day's avalanche
+  bulletin. The igloo search then uses that day's snow and danger levels.
+- **Overlays.** Snow stations (MeteoSwiss, SLF/IMIS), winter accommodations, slopes over 30°,
+  wildlife rest zones, winter hiking and snowshoe trails, summer hiking trails, avalanche
+  bulletin regions, and a dark base map.
 
-Pick a past date in the sidebar (from 15.04.2024) to see that day instead: the SLF snow map
-of that morning, what about 550 SLF and MeteoSwiss stations measured, and that day's
-avalanche bulletin. The igloo search then runs on that day's snow and danger levels.
-The first past date downloads about 150 MB of station history once (kept in `cache/history/`).
+## Requirements
 
-Click anywhere on the map (other than an igloo or station) to check that spot: each igloo-spot
-filter with pass or fail and why, the slope and aspect, steep slopes above the spot, the
-snow class and nearest measurement, whether the bulletin's danger applies at that elevation,
-glacier, lake or forest, the nearest top stations and places to stay. Clicking a candidate
-dot checks that candidate.
+- **Python 3.11.** The pinned package versions have no ready-made wheels for Python 3.13, so
+  use 3.11. Get it from [python.org](https://www.python.org/downloads/) (on Windows, tick
+  *Add python.exe to PATH*).
+- An internet connection. No accounts or API keys are needed.
+- About 200 MB of disk space for downloaded data (more if you use many past dates).
 
-## Code layout
+## Installation
+
+Clone the repository (or download it as a ZIP from GitHub and unpack it):
+
+```bash
+git clone https://github.com/<your-user>/IgluDashboard.git
+cd IgluDashboard
+```
+
+Create a virtual environment and install the packages.
+
+**Windows (PowerShell):**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+If PowerShell refuses to run the activation script, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or skip activation and call
+`.\.venv\Scripts\python.exe` directly.
+
+**macOS / Linux:**
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+## Running
+
+With the virtual environment active:
+
+```bash
+streamlit run app.py
+```
+
+Then open <http://localhost:8501> in your browser. Stop the app with `Ctrl+C` in the
+terminal.
+
+**The first start is slow.** The app downloads the cableway network from OpenStreetMap,
+station heights, accommodation and the Swiss border, and then slope and wildlife data for
+every top station with snow (a progress bar shows this). That can take several minutes.
+Everything is saved in `cache/`, so later starts are fast. The first past date you pick
+downloads about 150 MB of station history once.
+
+## Using it
+
+1. In the sidebar, set the **minimum snow depth**, the **radius** around top stations and the
+   **highest acceptable avalanche danger level**.
+2. Igloos on the map are the best spot per top station. Click one for details and more
+   candidates.
+3. To check any other place, switch on **Check a spot** and click the map.
+4. Snow and avalanche data are not refreshed automatically: use **Refresh snow & avalanche
+   data** in the sidebar.
+5. Pick a **date** to look at a past day.
+
+To start from scratch, stop the app and delete the `cache/` folder.
+
+## Data sources and attribution
+
+| Data | Provider | Licence / terms |
+|---|---|---|
+| Base map, slope, heights, height profiles, hiking trails, winter accommodations, land cover, border | [swisstopo](https://www.swisstopo.admin.ch) / GeoAdmin | Open government data, © swisstopo |
+| Winter hiking and snowshoe trails | ASTRA / SchweizMobil (via GeoAdmin) | © ASTRA / SchweizMobil |
+| Wildlife rest zones | FOEN (BAFU) / cantons (via GeoAdmin) | Open government data |
+| Snow-height model and stations | [MeteoSwiss](https://www.meteoswiss.admin.ch) | MeteoSwiss open data, © MeteoSwiss |
+| IMIS stations, measurement data, avalanche bulletin | [WSL Institute for Snow and Avalanche Research SLF](https://www.slf.ch) | [SLF data service](https://www.slf.ch/en/services-and-products/slf-data-service/), CC BY 4.0 |
+| Past snow maps (date picker) | SLF (White Risk) | Licence not stated; see below |
+| Cableways and accommodation | [OpenStreetMap](https://www.openstreetmap.org/copyright) via Overpass API | ODbL, © OpenStreetMap contributors |
+
+The past snow maps come from the backend of SLF's White Risk app, which is not a documented
+public service and states no licence. The app downloads each day only once and keeps it in
+`cache/`. Use it for personal use only, and ask SLF (data@slf.ch) before publishing or
+redistributing these maps. No downloaded data is included in this repository.
+
+Endpoints, update rates and how each source was checked are documented in
+[DATA_SOURCES.md](DATA_SOURCES.md). Please keep the requests light: the app caches
+everything and only refreshes snow and avalanche data when you ask it to.
+
+## Project layout
 
 | Path | Job |
 |---|---|
@@ -40,6 +137,12 @@ dot checks that candidate.
 | `iglu/geo.py` | Coordinate systems and geometry helpers |
 | `iglu/sources/` | One module per data source: download and cache, no rules |
 | `iglu/ui/` | Streamlit sidebar, map and details panel |
+| `tools/` | One-off scripts used to find data endpoints (not used by the app) |
+| `.streamlit/config.toml` | Dark theme and server settings |
+| `cache/` | Downloaded data, created on first run (not in git) |
 
-Data sources, licences and checks are documented in `DATA_SOURCES.md`.
-Downloaded data is cached in `cache/` (not in git).
+## Not implemented yet
+
+Walking routes (all distances are straight lines), live weather, glacier and lake exclusion
+as filters, and aspect- or elevation-specific avalanche danger as a filter (these are shown
+in the spot check only). Opening times of accommodation in winter are not known.

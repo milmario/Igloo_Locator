@@ -11,8 +11,8 @@ This file only wires the pieces together, in the order the page is built:
    → accommodation at the top station            iglu/sources/accommodation.py
 4. Selected station: candidate markers on the map and the details panel
                                                  iglu/ui/details.py
-5. Spot check: any other click on the map is evaluated point by point
-                                                 iglu/spot_check.py
+5. Spot check: with "Check a spot" switched on, any other click on the map
+   is evaluated point by point                   iglu/spot_check.py
 
 The rules and thresholds are in iglu/config.py.
 """
@@ -160,10 +160,11 @@ candidate_result = None
 with map_column:
     # 2. Map with overlays and the snow areas.
     m = map_view.base_map(settings.dark_basemap)
-    map_view.add_optional_overlays(m, settings)
     snow_timepoint = map_view.add_snow_areas(
         m, settings.minimum_snow, settings.show_snow_classes, settings.snow_date
     )
+    # After the snow areas, so station dots are drawn on top of them.
+    map_view.add_optional_overlays(m, settings)
 
     # 3. Igloo spots.
     if settings.show_cableways:
@@ -177,6 +178,19 @@ with map_column:
             st.error(f"Could not refresh cableway network: {error}")
 
     map_view.finish_map(m)
+
+    # Spot check mode. Switching it does not change the map, so zoom and position stay.
+    check_mode = st.toggle(
+        "Check a spot",
+        key="spot_check_mode",
+        help="When on, clicking the map checks that spot as an igloo site. "
+        "When off, clicks only open popups; igloos and top stations still open their details.",
+    )
+    # Always one caption, so the map keeps its place on the page and is not rebuilt.
+    st.caption(
+        "Click anywhere on the map to check that spot."
+        if check_mode else "Map clicks open popups only. Switch on to check a spot."
+    )
 
     # 4. The selected station (set by a click on the map) and its candidates.
     selected_key = st.session_state.get("selected_station")
@@ -199,9 +213,9 @@ with map_column:
     map_view.add_spot_marker(layer, selected_point)
     map_state = map_view.show_map(m, layer)
 
-    # 5. A click on an igloo or station selects it; any other click checks that point.
+    # 5. A click on an igloo or station selects it; in check mode any other click checks that point.
     click = map_view.map_click(map_state, igloos.spots, igloos.top_stations)
-    if click is not None:
+    if click is not None and (click[0] == "station" or check_mode):
         kind, value = click
         if kind == "station":
             st.session_state["selected_station"] = value
@@ -227,7 +241,7 @@ with detail_column:
         st.subheader("Details")
         st.info(
             "Click an igloo or its top station to see details and more candidate spots. "
-            "Click anywhere else on the map to check that spot."
+            "Switch on **Check a spot** above the map, then click anywhere to check that spot."
         )
     else:
         render_station_details(

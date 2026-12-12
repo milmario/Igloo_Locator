@@ -152,6 +152,8 @@ def base_map(dark_basemap):
 
 # ---------------------------------------------------------------- optional overlays (display only)
 
+TRAIL_PANE = "trails"
+
 def add_optional_overlays(m, settings):
     """The overlays from the sidebar expander. They are for looking only; no filter uses them."""
     if settings.show_avalanche and settings.bulletin_key is not None:
@@ -168,23 +170,35 @@ def add_optional_overlays(m, settings):
             interactive=True,
         ).add_to(m)
 
+    swisstopo_attr = "© swisstopo / federal and cantonal authorities"
+    schweizmobil_attr = "© ASTRA / SchweizMobil / Swiss Hiking Trail Federation"
     wms_overlays = (
-        (settings.show_winter_huts, "ch.swisstopo.unterkuenfte-winter", "Winter accommodations — swisstopo"),
-        (settings.show_slope, "ch.swisstopo.hangneigung-ueber_30", "Slope over 30° — swisstopo"),
-        (settings.show_wildlife, "ch.bafu.wrz-wildruhezonen_portal", "Wildlife rest zones — FOEN/cantons"),
+        (settings.show_hiking_trails, "ch.swisstopo.swisstlm3d-wanderwege", "Hiking trails — swisstopo", swisstopo_attr),
+        (settings.show_winter_trails, "ch.astra.winterwanderwege", "Winter hiking trails — ASTRA", schweizmobil_attr),
+        (settings.show_snowshoe_trails, "ch.astra.schneeschuhwanderwege", "Snowshoe trails — ASTRA", schweizmobil_attr),
+        (settings.show_winter_huts, "ch.swisstopo.unterkuenfte-winter", "Winter accommodations — swisstopo", swisstopo_attr),
+        (settings.show_slope, "ch.swisstopo.hangneigung-ueber_30", "Slope over 30° — swisstopo", swisstopo_attr),
+        (settings.show_wildlife, "ch.bafu.wrz-wildruhezonen_portal", "Wildlife rest zones — FOEN/cantons", swisstopo_attr),
     )
 
-    for enabled, layer_id, name in wms_overlays:
+    trail_layers = {"ch.swisstopo.swisstlm3d-wanderwege", "ch.astra.winterwanderwege", "ch.astra.schneeschuhwanderwege"}
+    if any(enabled for enabled, layer_id, _, _ in wms_overlays if layer_id in trail_layers):
+        # Trails above the snow areas (overlayPane, 400) and below the markers (600), so they stay readable.
+        folium.map.CustomPane(TRAIL_PANE, z_index=450, pointer_events=False).add_to(m)
+
+    for enabled, layer_id, name, attr in wms_overlays:
         if enabled:
+            extra = {"pane": TRAIL_PANE} if layer_id in trail_layers else {}
             folium.raster_layers.WmsTileLayer(
                 url="https://wms.geo.admin.ch",
                 name=name,
                 layers=layer_id,
                 fmt="image/png",
                 transparent=True,
-                attr="© swisstopo / federal and cantonal authorities",
+                attr=attr,
                 overlay=True,
                 control=True,
+                **extra,
             ).add_to(m)
 
     if settings.show_station_history and settings.snow_date:
@@ -401,6 +415,8 @@ def add_snow_areas(m, minimum_snow, show_snow_classes, snow_date=None):
                     "fillOpacity": SNOW_FILL_OPACITY,
                 },
                 overlay=True,
+                # Not clickable: drawn above the station markers, it would catch their clicks.
+                interactive=False,
             ).add_to(m)
             legend = snow_classes_legend(snow_legend_classes(animation_data), map_date)
         else:
@@ -419,6 +435,8 @@ def add_snow_areas(m, minimum_snow, show_snow_classes, snow_date=None):
                     "fillOpacity": SNOW_FILL_OPACITY,
                 },
                 overlay=True,
+                # Not clickable: drawn above the station markers, it would catch their clicks.
+                interactive=False,
             ).add_to(m)
             legend = minimum_area_legend(minimum_snow, map_date)
         add_legend(m, legend)

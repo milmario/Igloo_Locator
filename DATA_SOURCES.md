@@ -98,7 +98,11 @@ Goal: show snow for a past date, e.g. February 2026.
 - **Winter accommodations:** `ch.swisstopo.unterkuenfte-winter` via `https://wms.geo.admin.ch`, attribution swisstopo.
 - **Slope over 30°:** `ch.swisstopo.hangneigung-ueber_30` via `https://wms.geo.admin.ch`, attribution swisstopo.
 - **Wildlife rest zones:** `ch.bafu.wrz-wildruhezonen_portal` via `https://wms.geo.admin.ch`, attribution FOEN/cantons.
-- **Status:** WMS endpoints are live and added as optional transparent Folium overlays. They have not yet been converted into candidate filters.
+- **Hiking trails (summer):** `ch.swisstopo.swisstlm3d-wanderwege` via `https://wms.geo.admin.ch`, attribution swisstopo. Mostly not maintained in winter.
+- **Winter hiking trails:** `ch.astra.winterwanderwege` via `https://wms.geo.admin.ch`, data owner ASTRA (SchweizMobil selection plus cantonal signposted trails), attribution ASTRA/SchweizMobil.
+- **Snowshoe trails:** `ch.astra.schneeschuhwanderwege` via `https://wms.geo.admin.ch`, data owner ASTRA, dataset as of 2026-10-31; coverage of the non-SchweizMobil trails is limited to the cantons listed in the layer abstract. No warranty for completeness or currency; on-site signposting is authoritative.
+- **Trail test (2026-12-12):** GetMap in EPSG:3857 over a Bernese Oberland box returned transparent PNGs with drawn lines for all three trail layers.
+- **Status:** WMS endpoints are live and added as optional transparent Folium overlays, for orientation only. They have not yet been converted into candidate filters or walking routes.
 
 ## MeteoSwiss snow-height overlay
 

@@ -32,6 +32,9 @@ class Settings:
     show_winter_huts: bool
     show_slope: bool
     show_wildlife: bool
+    show_hiking_trails: bool
+    show_winter_trails: bool
+    show_snowshoe_trails: bool
     show_avalanche: bool
     dark_basemap: bool
 
@@ -91,6 +94,21 @@ def render():
             show_winter_huts = st.toggle("Winter accommodations", value=False)
             show_slope = st.toggle("Slope over 30°", value=False)
             show_wildlife = st.toggle("Wildlife rest zones", value=False)
+            show_winter_trails = st.toggle(
+                "Winter hiking trails",
+                value=False,
+                help="Signposted winter hiking trails (ASTRA/SchweizMobil). For orientation only.",
+            )
+            show_snowshoe_trails = st.toggle(
+                "Snowshoe trails",
+                value=False,
+                help="Signposted snowshoe trails (ASTRA/SchweizMobil). For orientation only.",
+            )
+            show_hiking_trails = st.toggle(
+                "Hiking trails (summer)",
+                value=False,
+                help="swissTLM3D hiking trails. Most are not maintained or marked in winter.",
+            )
             show_avalanche = st.toggle("Avalanche bulletin regions", value=False)
             dark_basemap = st.toggle(
                 "Dark base map",
@@ -158,6 +176,9 @@ def render():
         show_winter_huts=show_winter_huts,
         show_slope=show_slope,
         show_wildlife=show_wildlife,
+        show_hiking_trails=show_hiking_trails,
+        show_winter_trails=show_winter_trails,
+        show_snowshoe_trails=show_snowshoe_trails,
         show_avalanche=show_avalanche,
         dark_basemap=dark_basemap,
     )

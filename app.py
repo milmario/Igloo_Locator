@@ -26,6 +26,7 @@ from iglu.candidates import best_spots, download_static_filters, generate_candid
 from iglu.config import TOP_ACCOMMODATION_M
 from iglu.sources.accommodation import accommodations_at, fetch_accommodations
 from iglu.sources.avalanche import DANGER_NAMES
+from iglu.sources.overpass import OverpassError
 from iglu.sources.cableways import CABLEWAY_CACHE_MAX_AGE, fetch_cableway_network
 from iglu.spot_check import check_spot
 from iglu.stations import find_top_stations, relevant_top_stations
@@ -173,6 +174,12 @@ with map_column:
             map_view.add_igloo_spots(
                 m, igloos.matches, igloos.spots, igloos.top_accommodation,
                 igloos.accommodation_key, settings.radius_km,
+            )
+        except OverpassError as error:
+            st.error(
+                "Could not download the cableways from OpenStreetMap. The public Overpass servers "
+                "are sometimes busy: reload the page in a minute or two. Once downloaded, the "
+                f"cableways are kept in `cache/` and this is not needed again.\n\n{error}"
             )
         except (requests.RequestException, ValueError, KeyError) as error:
             st.error(f"Could not refresh cableway network: {error}")

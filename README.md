@@ -104,6 +104,19 @@ downloads about 150 MB of station history once.
 
 To start from scratch, stop the app and delete the `cache/` folder.
 
+## Troubleshooting
+
+- **"Could not download the cableways from OpenStreetMap"**: the public Overpass servers are
+  busy or down. The app already tries three servers twice. Reload the page after a minute or
+  two. Once downloaded, the cableways are kept in `cache/` for a week, and an older copy is
+  used if a later refresh fails.
+- **`No matching distribution found` during `pip install`**: you are not on Python 3.11.
+  Check with `python --version` inside the virtual environment and recreate it with 3.11.
+- **`streamlit` is not recognised**: the virtual environment is not active. Activate it, or
+  run `python -m streamlit run app.py`.
+- **Something looks stale or broken after an update**: stop the app, delete `cache/`, start
+  again.
+
 ## Data sources and attribution
 
 | Data | Provider | Licence / terms |

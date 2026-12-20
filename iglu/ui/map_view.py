@@ -16,6 +16,8 @@ from iglu.geo import LV95_TO_WGS84, approximate_km
 from iglu.sources.avalanche import avalanche_overlay_geojson
 from iglu.sources.snow import (
     METEO_SNOW_MINIMUMS,
+    SLF_STATION_PAGE_URL,
+    SLF_STATION_SHEET_URL,
     fetch_meteo_snow_map,
     fetch_slf_snow,
     fetch_snow_depth,
@@ -273,7 +275,11 @@ def add_slf_stations(m):
                 f"Snow height: {snow_height} cm<br>"
                 f"New snow (1 day): {new_snow} cm<br>"
                 f"Altitude: {station.get('elevation', 'N/A')} m<br>"
-                f"Measured/model date: {measured_at}",
+                f"Measured/model date: {measured_at}<br>"
+                f'<a href="{SLF_STATION_PAGE_URL.format(code=station_code)}" target="_blank" rel="noopener">'
+                "Live values and charts (SLF White Risk)</a><br>"
+                f'<a href="{SLF_STATION_SHEET_URL.format(code=station_code)}" target="_blank" rel="noopener">'
+                "Station description (PDF)</a>",
                 max_width=280,
             )
             folium.CircleMarker(

@@ -38,6 +38,7 @@
 - **Snow response:** 264 daily records containing station code, date, snow height (`HS`), and 1-day new snow (`HN_1D`).
 - **Terms:** https://www.slf.ch/en/services-and-products/slf-data-service
 - **Usage:** Optional point overlay. It is not a continuous snow-depth map and is not used for estimated filtering across unmeasured locations.
+- **Station pages (links in the popup only):** live values `https://whiterisk.ch/en/conditions/measurements/station/IMIS/{code}`, station sheet `https://stationdocu.slf.ch/pdf/IMIS_{code}_EN.pdf`. Checked 2026-12-13 for 15 of 207 stations: all worked. An unknown code still returns 200, with a generic page.
 - **Two days per station:** `period_in_days=1` returns today and yesterday for each station, with yesterday listed last (checked 2026-11-28). The app picks the newest `measure_date` per station (`latest_snow_by_station`); before that fix it showed yesterday's values.
 
 ## Gridded snow depth

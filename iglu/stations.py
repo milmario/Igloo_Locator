@@ -149,7 +149,7 @@ def relevant_top_stations(top_stations, snow_timepoint, minimum_snow, radius_km)
     points = shapely.points(xs, ys)
     (station_indices, _), distances = tree.query_nearest(
         points,
-        max_distance=radius_km * 1000,
+        max_distance=max(radius_km * 1000, 1),  # must be above 0
         return_distance=True,
         all_matches=False,
     )

@@ -24,6 +24,9 @@ SNOW_DEPTH_URL = (
 )
 SLF_IMIS_STATIONS_URL = "https://measurement-api.slf.ch/public/api/imis/stations"
 SLF_DAILY_SNOW_URL = "https://measurement-api.slf.ch/public/api/imis/daily-snow"
+# Web pages about one station, for links only (code e.g. "WFJ2").
+SLF_STATION_PAGE_URL = "https://whiterisk.ch/en/conditions/measurements/station/IMIS/{code}"
+SLF_STATION_SHEET_URL = "https://stationdocu.slf.ch/pdf/IMIS_{code}_EN.pdf"
 METEOSWISS_HOST = "https://www.meteoschweiz.admin.ch"
 METEOSWISS_SNOW_PRODUCT = "product/output/snow/maps/heights"
 

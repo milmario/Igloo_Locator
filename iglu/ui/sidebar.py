@@ -15,7 +15,7 @@ from iglu.sources.snow_history import SLF_SNOW_MAP_FIRST_DAY
 class Settings:
     minimum_snow: int
     max_danger: int
-    radius_km: int
+    radius_km: float
     require_accommodation: bool
     show_cableways: bool
     # Day to show: None for today (live data), or a past date (SLF archive).
@@ -62,7 +62,7 @@ def render():
         minimum_snow = st.select_slider(
             "Minimum snow depth",
             options=SNOW_BANDS,
-            value=80,
+            value=120,
             format_func=lambda value: f"{value} cm",
         )
 
@@ -145,13 +145,17 @@ def render():
 
         radius_km = st.slider(
             "Radius from top station",
-            min_value=1,
-            max_value=30,
-            value=8,
-            step=1,
-            format="%d km",
-            help="Straight-line search radius around identified cableway top stations.",
+            min_value=0.0,
+            max_value=5.0,
+            value=1.0,
+            step=0.25,
+            format="%.2f km",
+            help="Straight-line search radius around identified cableway top stations. "
+            "0 km checks only the top station itself.",
         )
+        # Whole radii as int ("1 km", not "1.0 km"): also keeps the saved grid file names valid.
+        if radius_km.is_integer():
+            radius_km = int(radius_km)
         require_accommodation = st.toggle(
             "Only with accommodation at the top station",
             value=False,

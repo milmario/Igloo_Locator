@@ -97,10 +97,12 @@ def static_filters(station_lat, station_lon, radius_km):
             pass
 
     grid = station_grid(station_lat, station_lon, radius_km)
-    easting, northing, radius_m = grid["easting"], grid["northing"], grid["radius_m"]
+    easting, northing = grid["easting"], grid["northing"]
     xs, ys = grid["xs"], grid["ys"]
+    # Margin so the slope around the outermost points (or the station, at radius 0) is covered too.
+    box_m = grid["radius_m"] + STEEP_CONTEXT_M
 
-    zones, zones_truncated = fetch_wildlife_zones(easting, northing, radius_m)
+    zones, zones_truncated = fetch_wildlife_zones(easting, northing, box_m)
     in_zone = np.zeros(len(xs), dtype=bool)
     if zones:
         zone_tree = STRtree([zone["geometry"] for zone in zones])
@@ -108,9 +110,9 @@ def static_filters(station_lat, station_lon, radius_km):
         in_zone[np.unique(hit_points)] = True
 
     # Pixel row/column of each grid point in the slope raster (row 0 is the north edge).
-    steep, pixel_m = fetch_steep_mask(easting, northing, radius_m)
-    columns = np.clip(((xs - (easting - radius_m)) / pixel_m).astype(int), 0, steep.shape[1] - 1)
-    rows = np.clip((((northing + radius_m) - ys) / pixel_m).astype(int), 0, steep.shape[0] - 1)
+    steep, pixel_m = fetch_steep_mask(easting, northing, box_m)
+    columns = np.clip(((xs - (easting - box_m)) / pixel_m).astype(int), 0, steep.shape[1] - 1)
+    rows = np.clip((((northing + box_m) - ys) / pixel_m).astype(int), 0, steep.shape[0] - 1)
     near_k = max(1, int(round(STEEP_EXCLUSION_M / pixel_m)))
     wide_k = max(1, int(round(STEEP_CONTEXT_M / pixel_m)))
     steep_near = box_counts(steep, near_k)[rows, columns] > 0
@@ -229,7 +231,7 @@ def evaluate_grid(station_lat, station_lon, radius_km, minimum_snow, snow_timepo
     # Step 7. Score (weights in config.py).
     snow_bonus = np.clip((band - min_index) / SNOW_BONUS_FULL_BANDS, 0, 1)
     score = 100 * (
-        SCORE_WEIGHT_CLOSENESS * (1 - distance / radius_m)
+        SCORE_WEIGHT_CLOSENESS * (1 - distance / max(radius_m, 1))  # radius can be 0
         + SCORE_WEIGHT_SNOW * snow_bonus
         + SCORE_WEIGHT_GENTLE * (1 - steep_share)
     )

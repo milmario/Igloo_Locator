@@ -182,6 +182,8 @@ def winter_accommodations_near(lat, lon, radius_km):
     Asks the identify service directly (used by the details panel).
     Returns (accommodations, truncated). The identify service returns at most 200 features.
     """
+    if radius_km == 0:
+        return [], False
     easting, northing = WGS84_TO_LV95.transform(lon, lat)
     radius_m = radius_km * 1000
     response = requests.get(

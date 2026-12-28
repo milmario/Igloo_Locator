@@ -114,6 +114,17 @@ def fetch_slf_snow_map(day):
     return {"valid_at": meta["valid_at"], "extent": meta["extent"], "class_cm": decode_slf_classes(rgb)}
 
 
+@st.cache_data(ttl=15 * 60, show_spinner=False)
+def slf_snow_map_published(day):
+    """Whether SLF has a map for `day`. A missing one is asked again after 15 minutes,
+    so today's map, out each morning, appears without a request on every rerun."""
+    try:
+        fetch_slf_snow_map(day)
+    except NoSnowMap:
+        return False
+    return True
+
+
 def decode_slf_classes(rgb):
     """Snow class (lower limit in cm, -1 = no snow) of each pixel of an SLF "encoded" image.
 

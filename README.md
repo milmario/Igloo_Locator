@@ -2,7 +2,7 @@
 
 A local dashboard for finding places in Switzerland to build an igloo, near cableway top
 stations. It runs on your own computer as a [Streamlit](https://streamlit.io) app and uses
-public Swiss data: swisstopo maps, the MeteoSwiss snow-height model, SLF/IMIS station
+public Swiss data: swisstopo maps, the SLF and MeteoSwiss snow-height models, SLF/IMIS station
 measurements and the SLF avalanche bulletin.
 
 ![IgluDashboard: snow depth map of Switzerland with igloo spots](docs/screenshot.png)
@@ -26,6 +26,9 @@ measurements and the SLF avalanche bulletin.
   igloo-spot filter with pass or fail and why, slope and aspect, steep slopes above the spot,
   whether the bulletin's avalanche problems apply at that elevation, glacier/lake/forest,
   nearby top stations and places to stay. With the switch off, clicks only open popups.
+- **Snow model.** Choose the SLF snow map (250 m, as on White Risk; the default) or the
+  MeteoSwiss model (1 km). Both are estimates and can differ by a class or more; in a check
+  against station measurements, the SLF map was closer more often.
 - **Past dates.** Pick a date from 15.04.2024 in the sidebar to see that day: the SLF snow
   map, what about 550 SLF and MeteoSwiss stations measured, and that day's avalanche
   bulletin. The igloo search then uses that day's snow and danger levels.
@@ -126,10 +129,10 @@ To start from scratch, stop the app and delete the `cache/` folder.
 | Wildlife rest zones | FOEN (BAFU) / cantons (via GeoAdmin) | Open government data |
 | Snow-height model and stations | [MeteoSwiss](https://www.meteoswiss.admin.ch) | MeteoSwiss open data, © MeteoSwiss |
 | IMIS stations, measurement data, avalanche bulletin | [WSL Institute for Snow and Avalanche Research SLF](https://www.slf.ch) | [SLF data service](https://www.slf.ch/en/services-and-products/slf-data-service/), CC BY 4.0 |
-| Past snow maps (date picker) | SLF (White Risk) | Licence not stated; see below |
+| SLF snow maps (today and past dates) | SLF (White Risk) | Licence not stated; see below |
 | Cableways and accommodation | [OpenStreetMap](https://www.openstreetmap.org/copyright) via Overpass API | ODbL, © OpenStreetMap contributors |
 
-The past snow maps come from the backend of SLF's White Risk app, which is not a documented
+The SLF snow maps come from the backend of SLF's White Risk app, which is not a documented
 public service and states no licence. The app downloads each day only once and keeps it in
 `cache/`. Use it for personal use only, and ask SLF (data@slf.ch) before publishing or
 redistributing these maps. No downloaded data is included in this repository.

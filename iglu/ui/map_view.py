@@ -28,6 +28,7 @@ from iglu.sources.snow_history import (
     NoSnowMap,
     fetch_slf_snow_map,
     past_snow_timepoint,
+    slf_snow_map_published,
     slf_snow_bounds_wgs84,
     slf_snow_colorscale,
     stations_measured_on,
@@ -391,17 +392,20 @@ MINIMUM_AREA_COLOR = "#22C55E"
 SNOW_FILL_OPACITY = 0.58
 
 
-def add_snow_areas(m, minimum_snow, show_snow_classes, snow_date=None):
+def add_snow_areas(m, minimum_snow, show_snow_classes, snow_date=None, snow_model="slf"):
     """Draw the snow map with a legend, and return the map's cache key ("snow timepoint").
 
-    snow_date=None: today's MeteoSwiss map. A past date: the SLF map of that day.
+    snow_date=None: today's map of `snow_model` ("slf" or "meteoswiss").
+    A past date: the SLF map of that day.
 
     show_snow_classes=True: every snow-depth class in the MeteoSwiss colours.
     False: only the areas with at least `minimum_snow` cm, in one green.
     Returns None if the snow map could not be loaded; then no igloo spots can be found.
     """
     if snow_date is not None:
-        return add_past_snow_areas(m, minimum_snow, show_snow_classes, snow_date)
+        return add_slf_snow_areas(m, minimum_snow, show_snow_classes, snow_date)
+    if snow_model == "slf":
+        return add_todays_slf_snow_areas(m, minimum_snow, show_snow_classes)
     try:
         image_data, animation_data = fetch_meteo_snow_map()
         snow_geojson = meteoswiss_snow_geojson(image_data)
@@ -461,8 +465,22 @@ def add_snow_areas(m, minimum_snow, show_snow_classes, snow_date=None):
         return None
 
 
-def add_past_snow_areas(m, minimum_snow, show_snow_classes, day):
-    """The SLF snow map of a past day, drawn as an image in its snow-class colours."""
+def add_todays_slf_snow_areas(m, minimum_snow, show_snow_classes):
+    """Today's SLF map; early in the morning, before it is out, yesterday's."""
+    today = datetime.date.today()
+    try:
+        published = slf_snow_map_published(today)
+    except (requests.RequestException, ValueError, KeyError, OSError):
+        published = True  # add_slf_snow_areas reports the error
+    if not published:
+        yesterday = today - datetime.timedelta(days=1)
+        st.info(f"SLF has no snow map for today yet; showing the map of {yesterday:%d.%m.%Y}.")
+        return add_slf_snow_areas(m, minimum_snow, show_snow_classes, yesterday)
+    return add_slf_snow_areas(m, minimum_snow, show_snow_classes, today)
+
+
+def add_slf_snow_areas(m, minimum_snow, show_snow_classes, day):
+    """The SLF snow map of `day`, drawn as an image in its snow-class colours."""
     try:
         snow_map = fetch_slf_snow_map(day)
     except NoSnowMap as missing:
@@ -500,7 +518,8 @@ def add_past_snow_areas(m, minimum_snow, show_snow_classes, day):
         overlay=True,
     ).add_to(m)
     add_legend(m, legend)
-    st.caption(f"SLF snow height — {map_date} (modelled, 250 m; past date)")
+    past = "; past date" if day < datetime.date.today() else ""
+    st.caption(f"SLF snow height — {map_date} (modelled, 250 m{past})")
     return past_snow_timepoint(day)
 
 

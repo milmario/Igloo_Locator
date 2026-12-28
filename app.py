@@ -162,7 +162,7 @@ with map_column:
     # 2. Map with overlays and the snow areas.
     m = map_view.base_map(settings.dark_basemap)
     snow_timepoint = map_view.add_snow_areas(
-        m, settings.minimum_snow, settings.show_snow_classes, settings.snow_date
+        m, settings.minimum_snow, settings.show_snow_classes, settings.snow_date, settings.snow_model
     )
     # After the snow areas, so station dots are drawn on top of them.
     map_view.add_optional_overlays(m, settings)

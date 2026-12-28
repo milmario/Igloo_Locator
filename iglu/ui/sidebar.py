@@ -8,7 +8,9 @@ import streamlit as st
 from iglu.config import SNOW_BANDS, TOP_ACCOMMODATION_M
 from iglu.sources.avalanche import DANGER_NAMES, BulletinKey, bulletin_validity, fetch_avalanche_bulletin
 from iglu.sources.snow import fetch_meteo_snow_map, fetch_slf_snow, fetch_snow_depth
-from iglu.sources.snow_history import SLF_SNOW_MAP_FIRST_DAY
+from iglu.sources.snow_history import SLF_SNOW_MAP_FIRST_DAY, slf_snow_map_published
+
+SNOW_MODELS = {"slf": "SLF (250 m)", "meteoswiss": "MeteoSwiss (1 km)"}
 
 
 @dataclass
@@ -20,6 +22,8 @@ class Settings:
     show_cableways: bool
     # Day to show: None for today (live data), or a past date (SLF archive).
     snow_date: datetime.date | None
+    # Snow map for today: "slf" or "meteoswiss". Past dates always use the SLF map.
+    snow_model: str
     # The loaded avalanche bulletin (BulletinKey, also its cache key), or None if not loaded.
     bulletin_key: BulletinKey | None
     # Snow map: all depth classes in colour (True) or only the areas ≥ minimum in green (False).
@@ -49,11 +53,28 @@ def render():
             min_value=SLF_SNOW_MAP_FIRST_DAY,
             max_value=today,
             format="DD.MM.YYYY",
-            help="Today: live MeteoSwiss snow map. A past date (from "
+            help="Today: live data and the snow model chosen below. A past date (from "
             f"{SLF_SNOW_MAP_FIRST_DAY:%d.%m.%Y}): the SLF snow map of that morning, what stations "
             "measured that day, and that day's avalanche bulletin.",
         )
         snow_date = chosen_date if chosen_date < today else None
+        model_help = (
+            "Which modelled snow map the filters and the map use. SLF (250 m, as on White Risk) "
+            "matched the class measured at SLF stations more often in a check on 28.12.2026; "
+            "MeteoSwiss is a coarser 1 km model. Past dates always use the SLF map."
+        )
+        if snow_date:
+            st.radio("Snow model", options=["slf"], format_func=SNOW_MODELS.get, horizontal=True,
+                     disabled=True, help=model_help)
+            snow_model = "slf"
+        else:
+            # Kept in its own session entry: Streamlit forgets a switch while it is not shown,
+            # so the choice for today survives a look at a past date.
+            if "snow_model" not in st.session_state:
+                st.session_state["snow_model"] = st.session_state.get("snow_model_choice", "slf")
+            snow_model = st.radio("Snow model", options=list(SNOW_MODELS), format_func=SNOW_MODELS.get,
+                                  horizontal=True, help=model_help, key="snow_model")
+            st.session_state["snow_model_choice"] = snow_model
         if snow_date:
             st.caption(
                 f"Showing **{snow_date:%d.%m.%Y}**: SLF snow map (model estimate, 250 m) and that day's "
@@ -69,7 +90,7 @@ def render():
         show_snow_classes = st.toggle(
             "Show all snow depths",
             value=True,
-            help="On: the whole MeteoSwiss snow map in its depth colours (legend on the map). "
+            help="On: the whole snow map in its depth colours (legend on the map). "
             "Off: only the areas with at least the minimum depth, in green. "
             "The filters use the same map either way.",
         )
@@ -132,6 +153,7 @@ def render():
             fetch_meteo_snow_map.clear()
             fetch_snow_depth.clear()
             fetch_slf_snow.clear()
+            slf_snow_map_published.clear()
             fetch_avalanche_bulletin.clear()
             st.rerun()
 
@@ -171,6 +193,7 @@ def render():
         require_accommodation=require_accommodation,
         show_cableways=show_cableways,
         snow_date=snow_date,
+        snow_model=snow_model,
         bulletin_key=bulletin_key,
         show_snow_classes=show_snow_classes,
         show_station_history=show_station_history,

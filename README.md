@@ -29,6 +29,16 @@ measurements and the SLF avalanche bulletin.
 - **Snow model.** Choose the SLF snow map (250 m, as on White Risk; the default) or the
   MeteoSwiss model (1 km). Both are estimates and can differ by a class or more; in a check
   against station measurements, the SLF map was closer more often.
+- **Igloo builder** (second tab). List who sleeps in it and pick each person's sleeping mat
+  (five common sizes), then the dome shape and the block size; it
+  works out the inside diameter and height, every block of the two spirals the wall is built
+  in (after the [iglubauer.ch](https://iglubauer.ch/iglubau/bauanleitung-iglu/) guide), the
+  snow to cut and a rough build time. A 3D model lets you build it block by block, cut it
+  open from the front or the top, and point at any block for its height, ring and lean.
+  The 3D view loads three.js from jsDelivr, so it needs an internet connection.
+  Below it, a to-scale floor plan shows every mat with its size, the inside and outside
+  diameters, the radius at sleeping height, the wall thickness and the gap to the wall; it
+  can be downloaded as SVG to check on site.
 - **Past dates.** Pick a date from 15.04.2024 in the sidebar to see that day: the SLF snow
   map, what about 550 SLF and MeteoSwiss stations measured, and that day's avalanche
   bulletin. The igloo search then uses that day's snow and danger levels.

@@ -99,3 +99,62 @@ SPOT_CHECK_ACCOMMODATION_M = 1000
 # Some bulletin problems are bounded by "treeline" instead of metres; the spot check takes it
 # as this height (the Swiss treeline is roughly 1800–2200 m).
 BULLETIN_TREELINE_M = 2000
+
+# ---------------------------------------------------------------- igloo builder (its own tab)
+# Building method after iglubauer.ch (Bauanleitung Iglu): sleepers side by side, two spirals
+# cut into the first course, blocks of about 60 × 45 × 15 cm.
+
+# Sleeping mats to choose from: length, width (at the shoulders), and whether it tapers to the
+# feet (mummy shape) or is rectangular. Common sizes of inflatable mats, all 10 cm thick.
+IGLOO_MATS = {
+    "Small": (1.68, 0.55, "tapered"),
+    "Regular": (1.83, 0.55, "tapered"),
+    "Regular wide": (1.83, 0.64, "rectangular"),
+    "Large": (1.98, 0.64, "tapered"),
+    "Large rectangular": (1.98, 0.64, "rectangular"),
+}
+IGLOO_MAT_THICKNESS_M = 0.1
+# A tapered mat's foot end is about this share of its width (drawing only; the layout uses
+# the full width, so a sleeping bag or an elbow still fits).
+IGLOO_MAT_FOOT_SHARE = 0.7
+
+# Head and feet of the sleepers must still fit at this height above the floor (a sleeping bag
+# on a mat), where the wall has already curved inwards.
+IGLOO_SLEEPING_HEIGHT_M = 0.2
+
+# iglubauer.ch: if there are more than 20 cm between the wall and the sleepers' head or feet,
+# the igloo is too big (it takes longer and gets harder to close).
+IGLOO_MAX_GAP_TO_WALL_M = 0.2
+
+# The blocks spiral up until the opening at the top is this narrow (inside diameter); the
+# blocks that reach above it are cut flat there, and one key block closes the opening.
+IGLOO_KEY_BLOCK_OPENING_M = 0.6
+
+# Wedge-shaped ends of the spirals lower than this (at the start of the ramp and at the top
+# opening) are not counted as blocks: they are filled with snow.
+IGLOO_MIN_BLOCK_HEIGHT_M = 0.05
+
+# Extra snow to cut for blocks that break or are trimmed while fitting.
+IGLOO_BLOCK_WASTE = 1.15
+
+# Blocks are cut standing in the snow, so the snow must be at least one block height deep,
+# plus this much (the loose surface layer is no good for blocks).
+IGLOO_SNOW_DEPTH_MARGIN_M = 0.1
+
+# iglubauer.ch: look for about 1 m of compact snow; with less, stamp the snow down first.
+IGLOO_RECOMMENDED_SNOW_DEPTH_M = 1.0
+
+# Above this inside diameter a block dome gets hard to close; warn.
+IGLOO_MAX_EASY_DIAMETER_M = 3.5
+
+# Entrance (drawn in 3D): iglubauer.ch digs it so its top is 20 cm below the sleeping surface,
+# so warm air stays inside. Its width, height and length are not given there; these are for
+# the drawing only.
+IGLOO_ENTRANCE_BELOW_SLEEPING_M = 0.2
+IGLOO_ENTRANCE_WIDTH_M = 0.6
+IGLOO_ENTRANCE_HEIGHT_M = 0.6
+IGLOO_ENTRANCE_LENGTH_M = 1.5
+
+# Headroom shown in the drawings: room to stand, and to sit up.
+IGLOO_STANDING_HEIGHT_M = 1.8
+IGLOO_SITTING_HEIGHT_M = 1.0

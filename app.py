@@ -13,6 +13,7 @@ This file only wires the pieces together, in the order the page is built:
                                                  iglu/ui/details.py
 5. Spot check: with "Check a spot" switched on, any other click on the map
    is evaluated point by point                   iglu/spot_check.py
+6. Igloo builder tab: igloo size and snow blocks iglu/igloo.py, iglu/ui/igloo_builder.py
 
 The rules and thresholds are in iglu/config.py.
 """
@@ -30,7 +31,7 @@ from iglu.sources.overpass import OverpassError
 from iglu.sources.cableways import CABLEWAY_CACHE_MAX_AGE, fetch_cableway_network
 from iglu.spot_check import check_spot
 from iglu.stations import find_top_stations, relevant_top_stations
-from iglu.ui import map_view, sidebar
+from iglu.ui import igloo_builder, map_view, sidebar
 from iglu.ui.details import render_candidates, render_spot_check, render_station_details
 
 st.set_page_config(page_title="IgluDashboard", layout="wide")
@@ -150,120 +151,127 @@ st.title("IgluDashboard")
 # 1. Sidebar settings.
 settings = sidebar.render()
 
-map_column, detail_column = st.columns([3, 1.2], gap="medium")
-igloos = IglooSpots()
-snow_timepoint = None
-match_by_key = {}
-selected_key = None
-selected = None
-candidate_result = None
+map_tab, builder_tab = st.tabs(["Map", "Igloo builder"])
 
-with map_column:
-    # 2. Map with overlays and the snow areas.
-    m = map_view.base_map(settings.dark_basemap)
-    snow_timepoint = map_view.add_snow_areas(
-        m, settings.minimum_snow, settings.show_snow_classes, settings.snow_date, settings.snow_model
-    )
-    # After the snow areas, so station dots are drawn on top of them.
-    map_view.add_optional_overlays(m, settings)
+with builder_tab:
+    # 6. Igloo builder: size and blocks for a group (independent of the map).
+    igloo_builder.render(settings.minimum_snow)
 
-    # 3. Igloo spots.
-    if settings.show_cableways:
-        try:
-            find_igloo_spots(settings, snow_timepoint, igloos)
-            map_view.add_igloo_spots(
-                m, igloos.matches, igloos.spots, igloos.top_accommodation,
-                igloos.accommodation_key, settings.radius_km,
+with map_tab:
+    map_column, detail_column = st.columns([3, 1.2], gap="medium")
+    igloos = IglooSpots()
+    snow_timepoint = None
+    match_by_key = {}
+    selected_key = None
+    selected = None
+    candidate_result = None
+
+    with map_column:
+        # 2. Map with overlays and the snow areas.
+        m = map_view.base_map(settings.dark_basemap)
+        snow_timepoint = map_view.add_snow_areas(
+            m, settings.minimum_snow, settings.show_snow_classes, settings.snow_date, settings.snow_model
+        )
+        # After the snow areas, so station dots are drawn on top of them.
+        map_view.add_optional_overlays(m, settings)
+
+        # 3. Igloo spots.
+        if settings.show_cableways:
+            try:
+                find_igloo_spots(settings, snow_timepoint, igloos)
+                map_view.add_igloo_spots(
+                    m, igloos.matches, igloos.spots, igloos.top_accommodation,
+                    igloos.accommodation_key, settings.radius_km,
+                )
+            except OverpassError as error:
+                st.error(
+                    "Could not download the cableways from OpenStreetMap. The public Overpass servers "
+                    "are sometimes busy: reload the page in a minute or two. Once downloaded, the "
+                    f"cableways are kept in `cache/` and this is not needed again.\n\n{error}"
+                )
+            except (requests.RequestException, ValueError, KeyError) as error:
+                st.error(f"Could not refresh cableway network: {error}")
+
+        map_view.finish_map(m)
+
+        # Spot check mode. Switching it does not change the map, so zoom and position stay.
+        check_mode = st.toggle(
+            "Check a spot",
+            key="spot_check_mode",
+            help="When on, clicking the map checks that spot as an igloo site. "
+            "When off, clicks only open popups; igloos and top stations still open their details.",
+        )
+        # Always one caption, so the map keeps its place on the page and is not rebuilt.
+        st.caption(
+            "Click anywhere on the map to check that spot."
+            if check_mode else "Map clicks open popups only. Switch on to check a spot."
+        )
+
+        # 4. The selected station (set by a click on the map) and its candidates.
+        selected_key = st.session_state.get("selected_station")
+        match_by_key = {(station["lat"], station["lon"]): station for station in igloos.matches}
+        top_by_key = {(station["lat"], station["lon"]): station for station in igloos.top_stations}
+        selected = match_by_key.get(selected_key) or top_by_key.get(selected_key)
+
+        if selected is not None and snow_timepoint is not None:
+            try:
+                candidate_result = generate_candidates(
+                    selected["lat"], selected["lon"], settings.radius_km, settings.minimum_snow,
+                    snow_timepoint, settings.max_danger, settings.bulletin_key,
+                )
+            except (requests.RequestException, ValueError, KeyError, OSError) as error:
+                st.error(f"Could not generate candidates: {error}")
+
+        # The igloo icon already marks the best candidate, so #1 is not drawn again.
+        layer = map_view.candidate_layer(candidate_result, skip_best=selected_key in igloos.spots)
+        selected_point = st.session_state.get("selected_point")
+        map_view.add_spot_marker(layer, selected_point)
+        map_state = map_view.show_map(m, layer)
+
+        # 5. A click on an igloo or station selects it; in check mode any other click checks that point.
+        click = map_view.map_click(map_state, igloos.spots, igloos.top_stations)
+        if click is not None and (click[0] == "station" or check_mode):
+            kind, value = click
+            if kind == "station":
+                st.session_state["selected_station"] = value
+                st.session_state.pop("selected_point", None)
+            else:
+                st.session_state["selected_point"] = value
+            st.rerun()
+
+    with detail_column:
+        if selected_point is not None:
+            try:
+                spot = check_spot(
+                    selected_point[0], selected_point[1], igloos.top_stations, snow_timepoint,
+                    settings.minimum_snow, settings.max_danger, settings.radius_km, settings.bulletin_key,
+                )
+                render_spot_check(spot, snow_timepoint, settings.snow_date, igloos.accommodation_key)
+            except (requests.RequestException, ValueError, KeyError, OSError) as error:
+                st.error(f"Could not check this spot: {error}")
+            if st.button("Close spot check"):
+                del st.session_state["selected_point"]
+                st.rerun()
+        elif selected is None:
+            st.subheader("Details")
+            st.info(
+                "Click an igloo or its top station to see details and more candidate spots. "
+                "Switch on **Check a spot** above the map, then click anywhere to check that spot."
             )
-        except OverpassError as error:
-            st.error(
-                "Could not download the cableways from OpenStreetMap. The public Overpass servers "
-                "are sometimes busy: reload the page in a minute or two. Once downloaded, the "
-                f"cableways are kept in `cache/` and this is not needed again.\n\n{error}"
-            )
-        except (requests.RequestException, ValueError, KeyError) as error:
-            st.error(f"Could not refresh cableway network: {error}")
-
-    map_view.finish_map(m)
-
-    # Spot check mode. Switching it does not change the map, so zoom and position stay.
-    check_mode = st.toggle(
-        "Check a spot",
-        key="spot_check_mode",
-        help="When on, clicking the map checks that spot as an igloo site. "
-        "When off, clicks only open popups; igloos and top stations still open their details.",
-    )
-    # Always one caption, so the map keeps its place on the page and is not rebuilt.
-    st.caption(
-        "Click anywhere on the map to check that spot."
-        if check_mode else "Map clicks open popups only. Switch on to check a spot."
-    )
-
-    # 4. The selected station (set by a click on the map) and its candidates.
-    selected_key = st.session_state.get("selected_station")
-    match_by_key = {(station["lat"], station["lon"]): station for station in igloos.matches}
-    top_by_key = {(station["lat"], station["lon"]): station for station in igloos.top_stations}
-    selected = match_by_key.get(selected_key) or top_by_key.get(selected_key)
-
-    if selected is not None and snow_timepoint is not None:
-        try:
-            candidate_result = generate_candidates(
-                selected["lat"], selected["lon"], settings.radius_km, settings.minimum_snow,
-                snow_timepoint, settings.max_danger, settings.bulletin_key,
-            )
-        except (requests.RequestException, ValueError, KeyError, OSError) as error:
-            st.error(f"Could not generate candidates: {error}")
-
-    # The igloo icon already marks the best candidate, so #1 is not drawn again.
-    layer = map_view.candidate_layer(candidate_result, skip_best=selected_key in igloos.spots)
-    selected_point = st.session_state.get("selected_point")
-    map_view.add_spot_marker(layer, selected_point)
-    map_state = map_view.show_map(m, layer)
-
-    # 5. A click on an igloo or station selects it; in check mode any other click checks that point.
-    click = map_view.map_click(map_state, igloos.spots, igloos.top_stations)
-    if click is not None and (click[0] == "station" or check_mode):
-        kind, value = click
-        if kind == "station":
-            st.session_state["selected_station"] = value
-            st.session_state.pop("selected_point", None)
         else:
-            st.session_state["selected_point"] = value
-        st.rerun()
-
-with detail_column:
-    if selected_point is not None:
-        try:
-            spot = check_spot(
-                selected_point[0], selected_point[1], igloos.top_stations, snow_timepoint,
-                settings.minimum_snow, settings.max_danger, settings.radius_km, settings.bulletin_key,
+            render_station_details(
+                selected,
+                is_match=selected_key in match_by_key,
+                snow_timepoint=snow_timepoint,
+                minimum_snow=settings.minimum_snow,
+                radius_km=settings.radius_km,
+                bulletin_key=settings.bulletin_key,
+                accommodation_key=igloos.accommodation_key,
+                snow_date=settings.snow_date,
             )
-            render_spot_check(spot, snow_timepoint, settings.snow_date, igloos.accommodation_key)
-        except (requests.RequestException, ValueError, KeyError, OSError) as error:
-            st.error(f"Could not check this spot: {error}")
-        if st.button("Close spot check"):
-            del st.session_state["selected_point"]
-            st.rerun()
-    elif selected is None:
-        st.subheader("Details")
-        st.info(
-            "Click an igloo or its top station to see details and more candidate spots. "
-            "Switch on **Check a spot** above the map, then click anywhere to check that spot."
-        )
-    else:
-        render_station_details(
-            selected,
-            is_match=selected_key in match_by_key,
-            snow_timepoint=snow_timepoint,
-            minimum_snow=settings.minimum_snow,
-            radius_km=settings.radius_km,
-            bulletin_key=settings.bulletin_key,
-            accommodation_key=igloos.accommodation_key,
-            snow_date=settings.snow_date,
-        )
-        render_candidates(selected, candidate_result)
-        if st.button("Clear selection"):
-            del st.session_state["selected_station"]
-            st.rerun()
+            render_candidates(selected, candidate_result)
+            if st.button("Clear selection"):
+                del st.session_state["selected_station"]
+                st.rerun()
 
-st.divider()
+    st.divider()
